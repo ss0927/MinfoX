@@ -11,8 +11,13 @@ import (
 	"minfo/internal/config"
 )
 
-// MediaRoots 返回当前服务用于路径浏览的根目录列表；优先使用自动探测到的挂载点。
+// MediaRoots 返回媒体根目录列表：优先使用 MEDIA_ROOTS 环境变量显式配置
+// （多个目录以系统路径分隔符分隔），其次自动探测挂载点，最后回落默认目录。
+// 路径联想与所有输入路径校验共用同一组根目录。
 func MediaRoots() []string {
+	if configured := strings.TrimSpace(os.Getenv("MEDIA_ROOTS")); configured != "" {
+		return filepath.SplitList(configured)
+	}
 	if roots := detectMountedRoots(); len(roots) > 0 {
 		return roots
 	}

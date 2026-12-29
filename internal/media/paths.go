@@ -69,6 +69,9 @@ func SuggestPaths(roots []string, prefix string, limit int) ([]SuggestedPath, st
 		if !isSubpath(selectedRoot, absPrefix) {
 			return nil, "", errors.New("path is outside MEDIA_ROOTS")
 		}
+		if _, err := evaluatedWithinRoots(roots, absPrefix); err != nil {
+			return nil, "", errors.New("path is outside MEDIA_ROOTS")
+		}
 		items, err := listDir(absPrefix, "", limit)
 		return items, selectedRoot, err
 	}
@@ -76,6 +79,9 @@ func SuggestPaths(roots []string, prefix string, limit int) ([]SuggestedPath, st
 	dir := filepath.Dir(absPrefix)
 	base := filepath.Base(absPrefix)
 	if !isSubpath(selectedRoot, dir) {
+		return nil, "", errors.New("path is outside MEDIA_ROOTS")
+	}
+	if _, err := evaluatedWithinRoots(roots, dir); err != nil {
 		return nil, "", errors.New("path is outside MEDIA_ROOTS")
 	}
 	items, err := listDir(dir, base, limit)
@@ -137,6 +143,11 @@ func suggestVirtualISOPaths(roots []string, prefix string, limit int) ([]Suggest
 	if !ok {
 		return nil, "", errors.New("path is outside MEDIA_ROOTS")
 	}
+	evaluatedISO, err := evaluatedWithinRoots(roots, isoPath)
+	if err != nil {
+		return nil, "", errors.New("path is outside MEDIA_ROOTS")
+	}
+	isoPath = evaluatedISO
 
 	mountDir, cleanup, err := mountISO(context.Background(), isoPath)
 	if err != nil {
@@ -268,6 +279,25 @@ func suggestedPlaylist(path string) (duration string, visible bool) {
 // hasDirectorySuffix 会判断目录后缀是否已经存在。
 func hasDirectorySuffix(value string) bool {
 	return strings.HasSuffix(value, string(filepath.Separator)) || strings.HasSuffix(value, "/") || strings.HasSuffix(value, "\\")
+}
+
+// evaluatedWithinRoots 解析 path 与各根目录的符号链接后，确认 path 仍位于某个根目录内，
+// 并返回解析后的实际路径。词法上位于根内但经符号链接指向根外的路径会被拒绝。
+func evaluatedWithinRoots(roots []string, path string) (string, error) {
+	evaluated, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	for _, root := range roots {
+		evaluatedRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			evaluatedRoot = filepath.Clean(root)
+		}
+		if isSubpath(evaluatedRoot, evaluated) {
+			return evaluated, nil
+		}
+	}
+	return "", errors.New("path is outside MEDIA_ROOTS")
 }
 
 // isSubpath 会判断 path 是否位于 root 目录之下。

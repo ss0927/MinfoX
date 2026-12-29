@@ -5,6 +5,7 @@ package media
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
@@ -101,6 +102,8 @@ func buildMountCleanup(mountDir, umountBin string) func() {
 		if _, _, err := system.RunCommand(umountCtx, umountBin, mountDir); err != nil {
 			_, _, _ = system.RunCommand(umountCtx, umountBin, "-l", mountDir)
 		}
-		_ = os.RemoveAll(mountDir)
+		if err := os.RemoveAll(mountDir); err != nil {
+			log.Printf("[ISO] 清理挂载临时目录失败: %v", err)
+		}
 	}
 }

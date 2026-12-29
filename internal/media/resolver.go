@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 )
 
 var errNoISO = errors.New("no iso found")
@@ -37,12 +38,23 @@ func ResolveScreenshotSource(ctx context.Context, input string) (string, func(),
 	}
 	if !info.IsDir() {
 		if isISOFile(input) {
+			if _, err := validateFinalSource(input, input); err != nil {
+				return "", func() {}, err
+			}
 			return resolveVideoFromMountedISO(ctx, input)
 		}
 		if sourcePath, ok := resolveDVDFileScreenshotSource(input); ok {
-			return sourcePath, func() {}, nil
+			validated, err := validateFinalSource(input, sourcePath)
+			if err != nil {
+				return "", func() {}, err
+			}
+			return validated, func() {}, nil
 		}
-		return input, func() {}, nil
+		validated, err := validateFinalSource(input, input)
+		if err != nil {
+			return "", func() {}, err
+		}
+		return validated, func() {}, nil
 	}
 
 	if bdmvRoot, ok := resolveBDMVRoot(input); ok {
@@ -50,11 +62,18 @@ func ResolveScreenshotSource(ctx context.Context, input string) (string, func(),
 		if err != nil {
 			return "", func() {}, err
 		}
-		return m2ts, func() {}, nil
+		validated, err := validateFinalSource(input, m2ts)
+		if err != nil {
+			return "", func() {}, err
+		}
+		return validated, func() {}, nil
 	}
 
 	isoPath, err := findISOInDir(input)
 	if err == nil {
+		if _, err := validateFinalSource(input, isoPath); err != nil {
+			return "", func() {}, err
+		}
 		return resolveVideoFromMountedISO(ctx, isoPath)
 	}
 	if !errors.Is(err, errNoISO) {
@@ -65,7 +84,11 @@ func ResolveScreenshotSource(ctx context.Context, input string) (string, func(),
 	if err != nil {
 		return "", func() {}, err
 	}
-	return videoPath, func() {}, nil
+	validated, err := validateFinalSource(input, videoPath)
+	if err != nil {
+		return "", func() {}, err
+	}
+	return validated, func() {}, nil
 }
 
 // ResolveMediaInfoCandidates 根据输入路径返回适合 MediaInfo 重试的候选文件列表。
@@ -75,20 +98,35 @@ func ResolveMediaInfoCandidates(ctx context.Context, input string, limit int) ([
 		return nil, func() {}, err
 	}
 	if !info.IsDir() {
-		return []string{input}, func() {}, nil
+		validated, err := validateFinalSource(input, input)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		return []string{validated}, func() {}, nil
 	}
 
 	if dvdRoot, ok := resolveDVDVideoRoot(input); ok {
+		if _, err := validateTreeWithinBoundary(input, dvdRoot); err != nil {
+			return nil, func() {}, err
+		}
 		target, err := resolveDVDMediaInfoFileFromRoot(dvdRoot)
 		if err != nil {
 			return nil, func() {}, err
 		}
-		return []string{target}, func() {}, nil
+		validated, err := validateFinalSource(input, target)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		return []string{validated}, func() {}, nil
 	}
 
 	isoPath, err := findISOInDir(input)
 	if err == nil {
-		return []string{isoPath}, func() {}, nil
+		validated, err := validateFinalSource(input, isoPath)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		return []string{validated}, func() {}, nil
 	}
 	if !errors.Is(err, errNoISO) {
 		return nil, func() {}, err
@@ -98,7 +136,18 @@ func ResolveMediaInfoCandidates(ctx context.Context, input string, limit int) ([
 	if err != nil {
 		return nil, func() {}, err
 	}
-	return candidates, func() {}, nil
+	// 候选列表逐个校验：越界候选直接剔除，全部越界才报错，
+	// 避免目录里一个逃逸链接让整批 MediaInfo 重试不可用。
+	validated := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if path, err := validateFinalSource(input, candidate); err == nil {
+			validated = append(validated, path)
+		}
+	}
+	if len(validated) == 0 {
+		return nil, func() {}, errors.New("path is outside MEDIA_ROOTS")
+	}
+	return validated, func() {}, nil
 }
 
 // ResolveDVDMediaInfoSource 把输入路径解析成 DVD MediaInfo 应该探测的文件或 ISO 路径。
@@ -109,23 +158,35 @@ func ResolveDVDMediaInfoSource(ctx context.Context, input string) (string, func(
 	}
 
 	if !info.IsDir() {
-		if isISOFile(input) {
-			return input, func() {}, nil
+		validated, err := validateFinalSource(input, input)
+		if err != nil {
+			return "", func() {}, err
 		}
-		return input, func() {}, nil
+		return validated, func() {}, nil
 	}
 
 	if dvdRoot, ok := resolveDVDVideoRoot(input); ok {
+		if _, err := validateTreeWithinBoundary(input, dvdRoot); err != nil {
+			return "", func() {}, err
+		}
 		target, err := resolveDVDMediaInfoFileFromRoot(dvdRoot)
 		if err != nil {
 			return "", func() {}, err
 		}
-		return target, func() {}, nil
+		validated, err := validateFinalSource(input, target)
+		if err != nil {
+			return "", func() {}, err
+		}
+		return validated, func() {}, nil
 	}
 
 	isoPath, err := findISOInDir(input)
 	if err == nil {
-		return isoPath, func() {}, nil
+		validated, err := validateFinalSource(input, isoPath)
+		if err != nil {
+			return "", func() {}, err
+		}
+		return validated, func() {}, nil
 	}
 	if !errors.Is(err, errNoISO) {
 		return "", func() {}, err
@@ -142,20 +203,34 @@ func ResolveBDInfoSource(ctx context.Context, input string) (BDInfoSource, func(
 	}
 	if !info.IsDir() {
 		if isISOFile(input) {
+			if _, err := validateFinalSource(input, input); err != nil {
+				return BDInfoSource{}, func() {}, err
+			}
 			return resolveBDInfoFromMountedISO(ctx, input)
 		}
 		if root, playlist, ok := resolveBDInfoPlaylistSelection(input); ok {
-			return BDInfoSource{Path: root, Playlist: playlist}, func() {}, nil
+			validatedRoot, err := validateBDInfoTree(input, root)
+			if err != nil {
+				return BDInfoSource{}, func() {}, err
+			}
+			return BDInfoSource{Path: validatedRoot, Playlist: playlist}, func() {}, nil
 		}
 		return BDInfoSource{}, func() {}, errors.New("path must be a folder containing BDMV or ISO, or a MPLS file under BDMV/PLAYLIST")
 	}
 
 	if bdmvRoot, ok := resolveBDInfoRoot(input); ok {
-		return BDInfoSource{Path: bdmvRoot}, func() {}, nil
+		validatedRoot, err := validateBDInfoTree(input, bdmvRoot)
+		if err != nil {
+			return BDInfoSource{}, func() {}, err
+		}
+		return BDInfoSource{Path: validatedRoot}, func() {}, nil
 	}
 
 	isoPath, err := findISOInDir(input)
 	if err == nil {
+		if _, err := validateFinalSource(input, isoPath); err != nil {
+			return BDInfoSource{}, func() {}, err
+		}
 		return resolveBDInfoFromMountedISO(ctx, isoPath)
 	}
 	if !errors.Is(err, errNoISO) {
@@ -163,4 +238,27 @@ func ResolveBDInfoSource(ctx context.Context, input string) (BDInfoSource, func(
 	}
 
 	return BDInfoSource{}, func() {}, errors.New("path does not contain BDMV or BDISO content")
+}
+
+// validateBDInfoTree 校验 BDInfo 扫描根目录与 BDMV 整树都在边界内：
+// BDInfo 会跟随树内符号链接，仅校验根目录路径不够。
+func validateBDInfoTree(input, root string) (string, error) {
+	validatedRoot, err := validateFinalSource(input, root)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(validatedRoot)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if !strings.EqualFold(entry.Name(), "BDMV") {
+			continue
+		}
+		bdmv := validatedRoot + string(os.PathSeparator) + entry.Name()
+		if _, err := validateTreeWithinBoundary(input, bdmv); err != nil {
+			return "", err
+		}
+	}
+	return validatedRoot, nil
 }

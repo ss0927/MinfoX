@@ -131,7 +131,9 @@ func (j *screenshotJob) clearScreenshotResult() {
 	j.resultExpiresAt = time.Time{}
 	j.mu.Unlock()
 	if dir != "" {
-		_ = os.RemoveAll(dir)
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("[结果保留] 清理保留目录 %s 失败: %v", filepath.Base(dir), err)
+		}
 	}
 }
 

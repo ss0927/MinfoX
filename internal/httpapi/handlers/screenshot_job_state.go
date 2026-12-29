@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"minfo/internal/httpapi/transport"
@@ -201,7 +203,11 @@ func (j *screenshotJob) discardResultLocked() {
 	j.resultFiles = nil
 	j.resultExpiresAt = time.Time{}
 	if dir != "" {
-		go os.RemoveAll(dir)
+		go func() {
+			if err := os.RemoveAll(dir); err != nil {
+				log.Printf("[结果保留] 清理保留目录 %s 失败: %v", filepath.Base(dir), err)
+			}
+		}()
 	}
 }
 

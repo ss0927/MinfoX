@@ -35,7 +35,9 @@ func TestScreenshotSizeModeFormAndQuery(t *testing.T) {
 }
 
 func TestParseScreenshotRequestKeepsSizeMode(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "video.mkv")
+	dir := t.TempDir()
+	t.Setenv("MEDIA_ROOTS", dir)
+	path := filepath.Join(dir, "video.mkv")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
