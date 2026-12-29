@@ -6,10 +6,13 @@ package media
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
+
+// maxTreeScanEntries 是整树校验的条目上限，防止异常目录树无界扫描。
+// 正常 BDMV/DVD 树远小于此；做种整树扫描与 mkbrr 本身同量级。
+const maxTreeScanEntries = 1_000_000
 
 // boundaryRootsForInput 根据输入路径来源决定最终源的允许范围：
 // 输入位于媒体根内时，最终源必须仍在媒体根内；输入位于系统临时目录时
@@ -46,6 +49,10 @@ func validateFinalSourceWithin(root, final string) (string, error) {
 // validateTreeWithinBoundary 校验目录本身及树内所有符号链接目标都在边界内。
 // BDInfo/DVD 等外部工具会整树扫描并跟随链接，仅校验根目录不够。
 // 校验顺序：先确认目录解析后在边界内，再遍历解析后的目录，避免遍历到根外。
+// 目录符号链接指向根内时必须进入目标继续查：目标内可能再有指向根外的链接，
+// filepath.WalkDir 默认不跟随目录链接，会漏掉这种嵌套逃逸。
+// visited 按解析后真实路径去重，既防循环链接无限递归，也避免重复扫描。
+// 断裂或无法解析的链接按越界拒绝，不静默放过。
 func validateTreeWithinBoundary(input, dir string) (string, error) {
 	roots, err := boundaryRootsForInput(input)
 	if err != nil {
@@ -55,20 +62,48 @@ func validateTreeWithinBoundary(input, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = filepath.WalkDir(evaluatedDir, func(path string, d fs.DirEntry, err error) error {
+	visited := map[string]bool{}
+	stack := []string{evaluatedDir}
+	scanned := 0
+	for len(stack) > 0 {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if visited[current] {
+			continue
+		}
+		visited[current] = true
+		entries, err := os.ReadDir(current)
 		if err != nil {
-			return err
+			return "", err
 		}
-		if d.Type()&fs.ModeSymlink == 0 {
-			return nil
+		for _, entry := range entries {
+			scanned++
+			if scanned > maxTreeScanEntries {
+				return "", errors.New("directory tree too large to validate")
+			}
+			path := filepath.Join(current, entry.Name())
+			info, err := os.Lstat(path)
+			if err != nil {
+				return "", err
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				evaluated, err := evaluatedWithinRoots(roots, path)
+				if err != nil {
+					return "", errors.New("path is outside MEDIA_ROOTS")
+				}
+				target, err := os.Stat(evaluated)
+				if err != nil {
+					return "", err
+				}
+				if target.IsDir() && !visited[evaluated] {
+					stack = append(stack, evaluated)
+				}
+				continue
+			}
+			if info.IsDir() && !visited[path] {
+				stack = append(stack, path)
+			}
 		}
-		if _, err := evaluatedWithinRoots(roots, path); err != nil {
-			return errors.New("path is outside MEDIA_ROOTS")
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
 	}
 	return evaluatedDir, nil
 }

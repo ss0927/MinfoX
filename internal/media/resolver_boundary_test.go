@@ -176,3 +176,57 @@ func TestResolveScreenshotSourceRejectsSymlinkM2TSInBDMV(t *testing.T) {
 		t.Fatalf("error = %v, want outside-boundary error", err)
 	}
 }
+
+// 嵌套目录符号链接：BDMV/STREAM 指向根内 shared 目录，
+// shared 内又有符号链接指向根外。WalkDir 不跟随目录链接，
+// 整树校验必须主动进入链接目标继续查，否则 BDInfo 会沿链接读到根外。
+func TestResolveBDInfoSourceRejectsNestedDirSymlinkEscape(t *testing.T) {
+	root, outside := setupBoundaryRoots(t)
+	secret := filepath.Join(outside, "secret.m2ts")
+	writeTestFile(t, secret)
+	shared := filepath.Join(root, "shared")
+	symlinkOrSkip(t, secret, filepath.Join(shared, "00001.m2ts"))
+	dir := filepath.Join(root, "disc")
+	symlinkOrSkip(t, shared, filepath.Join(dir, "BDMV", "STREAM"))
+
+	_, cleanup, err := ResolveBDInfoSource(context.Background(), dir)
+	defer cleanup()
+	if err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("error = %v, want outside-boundary error for nested symlink escape", err)
+	}
+}
+
+func TestValidateTreeNestedDirSymlinkWithinRootPasses(t *testing.T) {
+	root, _ := setupBoundaryRoots(t)
+	shared := filepath.Join(root, "shared")
+	writeTestFile(t, filepath.Join(shared, "00001.m2ts"))
+	dir := filepath.Join(root, "disc")
+	symlinkOrSkip(t, shared, filepath.Join(dir, "BDMV", "STREAM"))
+
+	if _, err := validateTreeWithinBoundary(dir, filepath.Join(dir, "BDMV")); err != nil {
+		t.Fatalf("legal in-root dir symlink rejected: %v", err)
+	}
+}
+
+func TestValidateTreeDirSymlinkCycleTerminates(t *testing.T) {
+	root, _ := setupBoundaryRoots(t)
+	dir := filepath.Join(root, "disc")
+	writeTestFile(t, filepath.Join(dir, "BDMV", "STREAM", "00001.m2ts"))
+	// 指向祖先目录的循环链接：校验必须终止且不误拒。
+	symlinkOrSkip(t, dir, filepath.Join(dir, "BDMV", "LOOP"))
+
+	if _, err := validateTreeWithinBoundary(dir, filepath.Join(dir, "BDMV")); err != nil {
+		t.Fatalf("cycle symlink rejected: %v", err)
+	}
+}
+
+func TestValidateTreeBrokenSymlinkRejected(t *testing.T) {
+	root, outside := setupBoundaryRoots(t)
+	dir := filepath.Join(root, "disc")
+	writeTestFile(t, filepath.Join(dir, "BDMV", "STREAM", "00001.m2ts"))
+	symlinkOrSkip(t, filepath.Join(outside, "gone.m2ts"), filepath.Join(dir, "BDMV", "STREAM", "broken.m2ts"))
+
+	if _, err := validateTreeWithinBoundary(dir, filepath.Join(dir, "BDMV")); err == nil {
+		t.Fatal("broken symlink silently allowed, want rejection")
+	}
+}
