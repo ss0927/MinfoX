@@ -4,6 +4,7 @@ on:
   push:
     branches: [ 'master' ]
     tags: [ 'v*.*.*' ]
+  pull_request:
   workflow_dispatch:
 
 env:
@@ -48,6 +49,8 @@ jobs:
         run: go test ./...
 
   build-and-push:
+    # PR 只跑 test job，不登录 GHCR、不构建或推送镜像。
+    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     permissions:
