@@ -14,21 +14,42 @@ import (
 const virtualISOPrefix = "ISO:"
 
 // ResolveInputPath 解析用户输入的媒体路径；它支持普通路径和 ISO 虚拟路径。
+// 普通路径与 ISO 文件本身都必须位于媒体根目录内（符号链接解析后仍须在根内），
+// 与路径联想 SuggestPaths 的边界保持一致，避免直接调用 API 绕过前端浏览限制。
 func ResolveInputPath(ctx context.Context, input string) (string, func(), error) {
+	roots, err := ResolveRoots(MediaRoots())
+	if err != nil {
+		return "", func() {}, err
+	}
+	return resolveInputPath(ctx, roots, input)
+}
+
+// resolveInputPath 是 ResolveInputPath 的可测试核心：roots 为已确认存在的媒体根目录。
+func resolveInputPath(ctx context.Context, roots []string, input string) (string, func(), error) {
 	cleaned := strings.TrimSpace(strings.Trim(input, "\""))
 	if cleaned == "" {
 		return "", func() {}, fmt.Errorf("missing path")
 	}
 
 	if isVirtualISOPath(cleaned) {
-		return resolveVirtualISOPath(ctx, cleaned)
+		return resolveVirtualISOPath(ctx, roots, cleaned)
 	}
 
 	cleaned = filepath.Clean(cleaned)
+	if !filepath.IsAbs(cleaned) {
+		if len(roots) != 1 {
+			return "", func() {}, fmt.Errorf("relative path requires a single MEDIA_ROOT")
+		}
+		cleaned = filepath.Join(roots[0], cleaned)
+	}
 	if _, err := os.Stat(cleaned); err != nil {
 		return "", func() {}, fmt.Errorf("path not found: %v", err)
 	}
-	return cleaned, func() {}, nil
+	evaluated, err := evaluatedWithinRoots(roots, cleaned)
+	if err != nil {
+		return "", func() {}, err
+	}
+	return evaluated, func() {}, nil
 }
 
 // isVirtualISOPath 会判断虚拟 ISO 路径是否满足当前条件。
@@ -110,7 +131,8 @@ func buildVirtualISOPath(isoPath, inner string, isDir bool) string {
 }
 
 // resolveVirtualISOPath 挂载 ISO 并把虚拟路径解析成容器内可访问的实际路径。
-func resolveVirtualISOPath(ctx context.Context, input string) (string, func(), error) {
+// ISO 文件本身必须位于媒体根目录内；内部路径经 path.Clean 规范化后仍须位于挂载点内。
+func resolveVirtualISOPath(ctx context.Context, roots []string, input string) (string, func(), error) {
 	isoPath, inner, ok := parseVirtualISOPath(input)
 	if !ok {
 		return "", func() {}, fmt.Errorf("invalid ISO browser path")
@@ -118,6 +140,11 @@ func resolveVirtualISOPath(ctx context.Context, input string) (string, func(), e
 	if _, err := os.Stat(isoPath); err != nil {
 		return "", func() {}, fmt.Errorf("path not found: %v", err)
 	}
+	evaluatedISO, err := evaluatedWithinRoots(roots, isoPath)
+	if err != nil {
+		return "", func() {}, err
+	}
+	isoPath = evaluatedISO
 
 	mountDir, cleanup, err := mountISO(ctx, isoPath)
 	if err != nil {
@@ -137,6 +164,11 @@ func resolveVirtualISOPath(ctx context.Context, input string) (string, func(), e
 		cleanup()
 		return "", func() {}, fmt.Errorf("path not found: %v", err)
 	}
+	evaluatedTarget, err := evaluatedWithinRoots([]string{mountDir}, target)
+	if err != nil {
+		cleanup()
+		return "", func() {}, fmt.Errorf("path is outside mounted ISO")
+	}
 
-	return target, cleanup, nil
+	return evaluatedTarget, cleanup, nil
 }

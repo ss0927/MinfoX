@@ -201,6 +201,7 @@ docker compose pull && docker compose up -d
 - `PORT`：Web 服务监听端口，默认 `28080`
 - `REQUEST_TIMEOUT`：单次请求超时时间，默认 `20m`
 - `FFMPEG_SSE_COMPAT`：SSE 兼容模式，默认关闭；需要时设为 `1`
+- `MEDIA_ROOTS`：显式指定媒体根目录，多个目录以 `:` 分隔；未设置时自动探测容器挂载点。路径浏览与所有接口的输入路径都限制在这些根目录内
 - `WEB_USERNAME` / `WEB_PASSWORD`：Web 基础认证账号密码；设置 `WEB_PASSWORD` 后生效，未设置则无鉴权（详见上文「安全与访问控制」一节，公网访问应设置密码或由反代认证）
 
 ## 与上游同步
