@@ -25,10 +25,16 @@ func EnsurePost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// ParseForm 会解析Form，并把原始输入转换成结构化结果。
+// ParseForm 以 MaxBytesReader 限制请求体后解析表单。
+// multipart 与 urlencoded 都接受（后者 ParseMultipartForm 返回
+// ErrNotMultipart，但表单字段已解析），避免旧 API 调用方被拒。
 func ParseForm(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, config.MaxUploadBytes)
-	return r.ParseMultipartForm(config.MaxMemoryBytes)
+	err := r.ParseMultipartForm(config.MaxMemoryBytes)
+	if errors.Is(err, http.ErrNotMultipart) {
+		return nil
+	}
+	return err
 }
 
 // CleanupMultipart 释放 ParseMultipartForm 创建的临时文件。

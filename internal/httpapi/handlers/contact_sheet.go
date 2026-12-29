@@ -29,11 +29,13 @@ func ContactSheetHandler(w http.ResponseWriter, r *http.Request) {
 		transport.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if !tryAcquireJobSlot() {
-		transport.WriteError(w, http.StatusTooManyRequests, "已有任务正在运行，请稍后再试")
+	// 先做有界请求解析（MaxBytesReader 限制请求体，含 multipart 上传）
+	// 与输入校验，再获取并发名额，避免慢速/超大上传或无效路径长期占名额。
+	if err := transport.ParseForm(w, r); err != nil {
+		transport.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	defer releaseJobSlot()
+	defer transport.CleanupMultipart(r)
 
 	inputPath, cleanup, err := transport.InputPath(r)
 	if err != nil {
@@ -50,6 +52,12 @@ func ContactSheetHandler(w http.ResponseWriter, r *http.Request) {
 		HDRProcessor: screenshot.NormalizeHDRProcessor(r.FormValue("hdr_processor")),
 		SizeMode:     screenshot.NormalizeSizeMode(r.FormValue("size_mode")),
 	}
+
+	if !tryAcquireJobSlot() {
+		transport.WriteError(w, http.StatusTooManyRequests, "已有任务正在运行，请稍后再试")
+		return
+	}
+	defer releaseJobSlot()
 
 	ctx, cancel := context.WithTimeout(r.Context(), config.RequestTimeout)
 	defer cancel()

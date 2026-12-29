@@ -12,12 +12,14 @@ import (
 const (
 	DefaultPort           = "28080"
 	DefaultRoot           = "/media"
-	MaxUploadBytes        = int64(8 << 30)
 	MaxMemoryBytes        = int64(32 << 20)
 	MountTimeout          = 30 * time.Second
 	UmountTimeout         = 30 * time.Second
 	DefaultRequestTimeout = 20 * time.Minute
 )
+
+// MaxUploadBytes 限制单个请求体大小（multipart 上传）；用 var 以便测试调小验证。
+var MaxUploadBytes = int64(8 << 30)
 
 // RequestTimeout 保存当前服务处理单个请求时使用的统一超时时间。
 var RequestTimeout = DurationFromEnv("REQUEST_TIMEOUT", DefaultRequestTimeout)
