@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"minfo/internal/media"
 	"minfo/internal/system"
 )
 
@@ -49,6 +50,16 @@ type Progress struct {
 func Create(ctx context.Context, input, outputPath string, options Options, onLine system.OutputLineHandler) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+
+	// mkbrr 会整树扫描并跟随符号链接，交给它之前先做边界校验，
+	// 阻止根内目录经符号链接把根外文件打进种子。
+	if info, err := os.Stat(input); err == nil && info.IsDir() {
+		if _, err := media.ValidateSourceTree(input, input); err != nil {
+			return "", err
+		}
+	} else if _, err := media.ValidateResolvedSource(input, input); err != nil {
+		return "", err
 	}
 
 	bin, err := system.ResolveBin(system.MkbrrBinaryPath)

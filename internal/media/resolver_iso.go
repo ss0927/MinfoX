@@ -88,7 +88,12 @@ func resolveVideoFromMountedISO(ctx context.Context, isoPath string) (string, fu
 		cleanup()
 		return "", func() {}, err
 	}
-	return videoPath, cleanup, nil
+	validated, err := validateFinalSourceWithin(mountDir, videoPath)
+	if err != nil {
+		cleanup()
+		return "", func() {}, err
+	}
+	return validated, cleanup, nil
 }
 
 // resolveBDInfoFromMountedISO 挂载 ISO 并返回其中可供 BDInfo 扫描的蓝光根目录。
@@ -102,5 +107,10 @@ func resolveBDInfoFromMountedISO(ctx context.Context, isoPath string) (BDInfoSou
 		cleanup()
 		return BDInfoSource{}, func() {}, errors.New("BDMV folder not found in ISO")
 	}
-	return BDInfoSource{Path: root}, cleanup, nil
+	validated, err := validateFinalSourceWithin(mountDir, root)
+	if err != nil {
+		cleanup()
+		return BDInfoSource{}, func() {}, err
+	}
+	return BDInfoSource{Path: validated}, cleanup, nil
 }
