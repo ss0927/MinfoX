@@ -9,7 +9,51 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 )
+
+// maxStderrBytes 限制外部命令 stderr 的保留上限：只保留末尾内容，
+// 避免 ffmpeg 等命令长时间刷日志时无上限占用内存或临时磁盘。
+// stdout 不截断（MediaInfo/BDInfo 等调用方需要完整输出）。
+const maxStderrBytes = 256 * 1024
+
+// tailBuffer 是只保留末尾 max 字节的并发安全写入器；发生截断时在
+// String 结果前加明确标记，保留最有诊断价值的错误末尾。
+type tailBuffer struct {
+	mu        sync.Mutex
+	buf       []byte
+	max       int
+	truncated bool
+}
+
+func newTailBuffer(max int) *tailBuffer {
+	return &tailBuffer{max: max}
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(p) >= t.max {
+		t.buf = append(t.buf[:0], p[len(p)-t.max:]...)
+		t.truncated = true
+		return len(p), nil
+	}
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.max {
+		t.buf = append(t.buf[:0], t.buf[len(t.buf)-t.max:]...)
+		t.truncated = true
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.truncated {
+		return "[stderr 已截断，仅保留末尾]\n" + string(t.buf)
+	}
+	return string(t.buf)
+}
 
 const (
 	FFmpegBinaryPath    = "/usr/bin/ffmpeg"
@@ -70,15 +114,10 @@ func runCommand(ctx context.Context, dir, bin string, args ...string) (string, s
 	defer os.Remove(stdoutFile.Name())
 	defer stdoutFile.Close()
 
-	stderrFile, err := os.CreateTemp("", "minfo-stderr-*")
-	if err != nil {
-		return "", "", err
-	}
-	defer os.Remove(stderrFile.Name())
-	defer stderrFile.Close()
+	stderrBuf := newTailBuffer(maxStderrBytes)
 
 	cmd.Stdout = stdoutFile
-	cmd.Stderr = stderrFile
+	cmd.Stderr = stderrBuf
 
 	if err := cmd.Start(); err != nil {
 		return "", "", err
@@ -99,8 +138,7 @@ func runCommand(ctx context.Context, dir, bin string, args ...string) (string, s
 	}
 
 	stdoutData, _ := os.ReadFile(stdoutFile.Name())
-	stderrData, _ := os.ReadFile(stderrFile.Name())
-	return string(stdoutData), string(stderrData), waitErr
+	return string(stdoutData), stderrBuf.String(), waitErr
 }
 
 // runCommandLive 在命令运行过程中按行转发输出，同时保留完整 stdout 和 stderr。
@@ -111,9 +149,9 @@ func runCommandLive(ctx context.Context, dir, bin string, onLine OutputLineHandl
 	setCommandProcessGroup(cmd)
 
 	var stdoutBuf bytes.Buffer
-	var stderrBuf bytes.Buffer
+	stderrBuf := newTailBuffer(maxStderrBytes)
 	stdoutWriter := io.Writer(&stdoutBuf)
-	stderrWriter := io.Writer(&stderrBuf)
+	stderrWriter := io.Writer(stderrBuf)
 
 	var stdoutRelay *lineRelayWriter
 	var stderrRelay *lineRelayWriter
@@ -121,7 +159,7 @@ func runCommandLive(ctx context.Context, dir, bin string, onLine OutputLineHandl
 		stdoutRelay = newLineRelayWriter("stdout", onLine)
 		stderrRelay = newLineRelayWriter("stderr", onLine)
 		stdoutWriter = io.MultiWriter(&stdoutBuf, stdoutRelay)
-		stderrWriter = io.MultiWriter(&stderrBuf, stderrRelay)
+		stderrWriter = io.MultiWriter(stderrBuf, stderrRelay)
 	}
 
 	cmd.Stdout = stdoutWriter

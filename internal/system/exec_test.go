@@ -196,3 +196,25 @@ func TestDetectFFmpegGalliumCPUCapsMatchesCurrentArchitectureShape(t *testing.T)
 		}
 	}
 }
+
+func TestTailBufferKeepsTailAndMarksTruncation(t *testing.T) {
+	buf := newTailBuffer(8)
+	if _, err := buf.Write([]byte("0123456789abcdef")); err != nil {
+		t.Fatal(err)
+	}
+	got := buf.String()
+	if !strings.HasSuffix(got, "89abcdef") {
+		t.Fatalf("tail not kept: %q", got)
+	}
+	if !strings.Contains(got, "已截断") {
+		t.Fatalf("truncation marker missing: %q", got)
+	}
+}
+
+func TestTailBufferNoTruncationMarkerWhenShort(t *testing.T) {
+	buf := newTailBuffer(8)
+	_, _ = buf.Write([]byte("short"))
+	if got := buf.String(); got != "short" {
+		t.Fatalf("got %q", got)
+	}
+}
