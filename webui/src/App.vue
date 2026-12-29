@@ -372,6 +372,10 @@ const downloadContactSheet = async () => {
         form.append("path", path.value);
         form.append("count", "20");
         form.append("cols", "4");
+        // 与普通截图共用当前字幕 / HDR / SAR 选择，独立合图走同一截图引擎。
+        form.append("subtitle_mode", screenshotSubtitleMode.value);
+        form.append("hdr_processor", screenshotHDRProcessor.value);
+        form.append("size_mode", screenshotSizeMode.value);
         const resp = await fetch("/api/contact-sheet", { method: "POST", body: form });
         if (!resp.ok) {
             const data = await resp.json().catch(() => ({}));

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"minfo/internal/media"
 	screenshottimestamps "minfo/internal/screenshot/timestamps"
 	"minfo/internal/taskprogress"
 )
@@ -31,7 +32,7 @@ func appendContactSheet(ctx context.Context, inputPath, outputDir, subtitleMode,
 	if onLog != nil {
 		onLog("[合图] 开始生成 20 格缩略图合图（额外截取 20 帧）...")
 	}
-	sheet, frameCount, err := generateContactSheet(ctx, inputPath, outputDir, subtitleMode, hdrProcessor, sizeMode, onLog)
+	sheet, frameCount, err := GenerateContactSheet(ctx, inputPath, outputDir, ContactSheetOptions{SubtitleMode: subtitleMode, HDRProcessor: hdrProcessor, SizeMode: sizeMode}, onLog)
 	if err != nil {
 		msg := "[合图] 生成失败，已跳过: " + err.Error()
 		if onLog != nil {
@@ -48,9 +49,55 @@ func appendContactSheet(ctx context.Context, inputPath, outputDir, subtitleMode,
 	result.Logs = mergeUploadLogs(result.Logs, msg)
 }
 
-// generateContactSheet 返回合图路径与实际截取帧数（可能少于 20）。
-func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMode, hdrProcessor, sizeMode string, onLog LogHandler) (string, int, error) {
-	duration, err := probeMediaDuration(ctx, inputPath)
+// ContactSheetOptions 描述合图生成参数；零值使用默认 20 格 / 4 列 / 2560 宽，
+// 字幕、HDR 与 SAR 选项与普通截图共用同一套规范化默认值（auto / libplacebo / auto）。
+type ContactSheetOptions struct {
+	Count        int
+	Cols         int
+	ThumbWidth   int
+	SubtitleMode string
+	HDRProcessor string
+	SizeMode     string
+}
+
+func (o ContactSheetOptions) normalized() ContactSheetOptions {
+	if o.Count <= 0 {
+		o.Count = contactSheetCount
+	}
+	if o.Count > 40 {
+		o.Count = 40
+	}
+	if o.Cols <= 0 {
+		o.Cols = contactSheetCols
+	}
+	if o.Cols > 10 {
+		o.Cols = 10
+	}
+	if o.ThumbWidth <= 0 {
+		o.ThumbWidth = contactSheetThumbW
+	}
+	if o.ThumbWidth < 160 {
+		o.ThumbWidth = 160
+	}
+	if o.ThumbWidth > 3840 {
+		o.ThumbWidth = 3840
+	}
+	o.SubtitleMode = NormalizeSubtitleMode(o.SubtitleMode)
+	o.HDRProcessor = NormalizeHDRProcessor(o.HDRProcessor)
+	o.SizeMode = NormalizeSizeMode(o.SizeMode)
+	return o
+}
+
+// GenerateContactSheet 用截图引擎生成合图，返回合图路径与实际截取帧数（可能少于请求格数）。
+// 独立合图接口与截图附带合图共用此入口，确保 HDR 色调映射、字幕与 SAR 行为一致。
+func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, options ContactSheetOptions, onLog LogHandler) (string, int, error) {
+	options = options.normalized()
+	sourcePath, cleanupSource, err := media.ResolveScreenshotSource(ctx, inputPath)
+	if err != nil {
+		return "", 0, err
+	}
+	defer cleanupSource()
+	duration, err := probeMediaDuration(ctx, sourcePath)
 	if err != nil || duration <= 0 {
 		return "", 0, fmt.Errorf("无法读取视频时长")
 	}
@@ -63,9 +110,12 @@ func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMod
 
 	start := duration * 0.05
 	end := duration * 0.95
-	timestamps := make([]string, 0, contactSheetCount)
-	for i := 0; i < contactSheetCount; i++ {
-		pos := start + (end-start)*float64(i)/float64(contactSheetCount-1)
+	timestamps := make([]string, 0, options.Count)
+	for i := 0; i < options.Count; i++ {
+		pos := duration / 2
+		if options.Count > 1 {
+			pos = start + (end-start)*float64(i)/float64(options.Count-1)
+		}
 		timestamps = append(timestamps, screenshottimestamps.SecToHMS(pos))
 	}
 
@@ -74,19 +124,19 @@ func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMod
 	// 合图进度以统一 [进度] 合图 x/20 格式输出，供任务进度条计入合图阶段；
 	// 引擎自身日志仍加 [合图] 前缀，避免与主截图进度混淆。
 	if onLog != nil {
-		onLog(taskprogress.FormatStep(taskprogress.StageContact, 0, contactSheetCount, "正在截取合图帧。"))
+		onLog(taskprogress.FormatStep(taskprogress.StageContact, 0, options.Count, "正在截取合图帧。"))
 	}
 	engineLog := onLog
 	if onLog != nil {
 		engineLog = func(line string) {
 			onLog("[合图] " + line)
 			if event, ok := taskprogress.ParseLogLine(line); ok && event.Kind == taskprogress.KindStep && event.Stage == taskprogress.StageCaptureDone {
-				onLog(taskprogress.FormatStep(taskprogress.StageContact, event.Current, contactSheetCount, "正在截取合图帧。"))
+				onLog(taskprogress.FormatStep(taskprogress.StageContact, event.Current, options.Count, "正在截取合图帧。"))
 			}
 		}
 	}
 	engineResult, err := runEngineScreenshotsAtTimestamps(
-		ctx, inputPath, framesDir, VariantPNG, subtitleMode, hdrProcessor, sizeMode, timestamps, false, true, engineLog,
+		ctx, sourcePath, framesDir, VariantPNG, options.SubtitleMode, options.HDRProcessor, options.SizeMode, timestamps, false, true, engineLog,
 	)
 	if err != nil {
 		return "", 0, fmt.Errorf("引擎截帧失败: %w", err)
@@ -96,8 +146,8 @@ func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMod
 	if len(frames) == 0 {
 		return "", 0, fmt.Errorf("引擎未生成任何帧")
 	}
-	if len(frames) < contactSheetCount && onLog != nil {
-		onLog(fmt.Sprintf("[合图] 实际截取 %d 帧（少于 %d 帧），按 %d 格拼接", len(frames), contactSheetCount, len(frames)))
+	if len(frames) < options.Count && onLog != nil {
+		onLog(fmt.Sprintf("[合图] 实际截取 %d 帧（少于 %d 帧），按 %d 格拼接", len(frames), options.Count, len(frames)))
 	}
 
 	// 统一缩放并重命名为序号，供 tile 滤镜按序拼接。
@@ -111,7 +161,7 @@ func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMod
 		args := []string{
 			"-hide_banner", "-loglevel", "error", "-y",
 			"-i", frame,
-			"-vf", fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", contactSheetThumbW),
+			"-vf", fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", options.ThumbWidth),
 			out,
 		}
 		if outBytes, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
@@ -121,15 +171,15 @@ func generateContactSheet(ctx context.Context, inputPath, outputDir, subtitleMod
 
 	if onLog != nil {
 		onLog(fmt.Sprintf("[合图] %d 帧截取完成，正在拼接合图...", len(frames)))
-		onLog(taskprogress.FormatStep(taskprogress.StageContact, contactSheetCount, contactSheetCount, "正在拼接合图。"))
+		onLog(taskprogress.FormatStep(taskprogress.StageContact, options.Count, options.Count, "正在拼接合图。"))
 	}
-	rows := (len(frames) + contactSheetCols - 1) / contactSheetCols
+	rows := (len(frames) + options.Cols - 1) / options.Cols
 	sheetPath := filepath.Join(outputDir, contactSheetFileName)
 	tileArgs := []string{
 		"-hide_banner", "-loglevel", "error", "-y",
 		"-framerate", "1",
 		"-i", filepath.Join(seqDir, "%02d.png"),
-		"-vf", fmt.Sprintf("tile=%dx%d:padding=4:margin=4,format=yuvj444p", contactSheetCols, rows),
+		"-vf", fmt.Sprintf("tile=%dx%d:padding=4:margin=4,format=yuvj444p", options.Cols, rows),
 		"-frames:v", "1",
 		"-pix_fmt", "yuvj444p",
 		"-q:v", "1",

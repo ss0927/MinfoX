@@ -21,6 +21,17 @@ func acquireJobSlot(ctx context.Context) bool {
 	}
 }
 
+// tryAcquireJobSlot 非阻塞尝试获取运行名额；同步接口使用，名额已满立即返回 false，
+// 由调用方返回明确错误，避免同步请求在 HTTP 层无限堆积排队。
+func tryAcquireJobSlot() bool {
+	select {
+	case jobSlots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // releaseJobSlot 归还一个运行名额，唤醒排队中的下一个任务。
 func releaseJobSlot() {
 	<-jobSlots
