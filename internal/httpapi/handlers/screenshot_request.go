@@ -68,6 +68,7 @@ func parseScreenshotFormRequest(r *http.Request) (screenshotRequest, error) {
 			Key:       r.FormValue("custom_host_key"),
 			FileField: r.FormValue("custom_host_file_field"),
 			KeyMode:   r.FormValue("custom_host_key_mode"),
+			KeyField:  r.FormValue("custom_host_key_field"),
 			URLPath:   r.FormValue("custom_host_url_path"),
 		},
 	})

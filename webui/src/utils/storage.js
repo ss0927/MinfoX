@@ -1,3 +1,5 @@
+import { applyImageHostPreset, normalizeImageHostPreset } from "./image-host-presets.js";
+
 const STORAGE_KEY = "minfo:webui:state:v1";
 const ACTIVE_TASK_STORAGE_KEY = "minfo:webui:active-task:v1";
 const LAST_RESULT_STORAGE_KEY = "minfo:webui:last-zip-result:v1";
@@ -14,10 +16,12 @@ const DEFAULT_STATE = {
     pixhostDomain: "pixhost.to",
     imageHostProvider: "pixhost",
     customImageHost: {
+        preset: "generic",
         apiURL: "",
         key: "",
         fileField: "file",
         keyMode: "form",
+        keyField: "key",
         urlPath: "",
     },
     uploadProxyURL: "",
@@ -247,13 +251,17 @@ function normalizeUploadProxyURL(value) {
 function normalizeCustomImageHost(value) {
     const source = value && typeof value === "object" ? value : {};
     const defaults = DEFAULT_STATE.customImageHost;
-    return {
+    const normalized = {
+        preset: normalizeImageHostPreset(source.preset),
         apiURL: typeof source.apiURL === "string" ? source.apiURL.trim() : defaults.apiURL,
         key: typeof source.key === "string" ? source.key : defaults.key,
         fileField: typeof source.fileField === "string" && source.fileField.trim() !== "" ? source.fileField.trim() : defaults.fileField,
         keyMode: source.keyMode === "bearer" ? "bearer" : "form",
+        keyField: typeof source.keyField === "string" && source.keyField.trim() !== "" ? source.keyField.trim() : defaults.keyField,
         urlPath: typeof source.urlPath === "string" ? source.urlPath.trim() : defaults.urlPath,
     };
+    // 选了预设就以预设参数为准，避免旧缓存里的字段与预设不一致。
+    return normalized.preset === "generic" ? normalized : applyImageHostPreset(normalized, normalized.preset);
 }
 
 function normalizePixhostDomain(value) {

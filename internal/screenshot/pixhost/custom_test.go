@@ -86,6 +86,35 @@ func TestCustomHostLskyStyleBearer(t *testing.T) {
 	}
 }
 
+func TestCustomHostEasyImagesStyle(t *testing.T) {
+	var gotField, gotToken string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		gotToken = r.FormValue("token")
+		if _, _, err := r.FormFile("image"); err == nil {
+			gotField = "image"
+		}
+		fmt.Fprint(w, `{"result":"success","url":"https://img.example.com/d.png","thumb":"https://img.example.com/d.thumb.png"}`)
+	}))
+	defer server.Close()
+
+	result, err := UploadImagesWithOptions(context.Background(), []string{writeTestPNG(t)}, nil, 0, UploadOptions{
+		Provider: ProviderCustom,
+		Custom:   CustomHostConfig{APIURL: server.URL, Key: "tok-easy", FileField: "image", KeyMode: "form", KeyField: "token", URLPath: "url"},
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotField != "image" || gotToken != "tok-easy" {
+		t.Fatalf("field=%q token=%q", gotField, gotToken)
+	}
+	if len(result.Items) != 1 || result.Items[0].URL != "https://img.example.com/d.png" || result.Items[0].ThumbnailURL != "https://img.example.com/d.thumb.png" {
+		t.Fatalf("items=%+v", result.Items)
+	}
+}
+
 func TestCustomHostExplicitURLPathAndArrayIndex(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"link":"https://x.example.com/c.png"}]}`)
@@ -138,7 +167,7 @@ func TestNormalizeUploadOptionsValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.Custom.FileField != "file" || options.Custom.KeyMode != "form" {
+	if options.Custom.FileField != "file" || options.Custom.KeyMode != "form" || options.Custom.KeyField != "key" {
 		t.Fatalf("defaults=%+v", options.Custom)
 	}
 }

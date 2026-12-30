@@ -35,8 +35,9 @@ const (
 type CustomHostConfig struct {
 	APIURL    string
 	Key       string
-	FileField string // 文件表单字段名，默认 file（Chevereto 为 source）
+	FileField string // 文件表单字段名，默认 file（Chevereto 为 source，EasyImages 为 image）
 	KeyMode   string // form / bearer，默认 form
+	KeyField  string // form 模式下 Key 的表单字段名，默认 key（EasyImages 为 token）
 	URLPath   string // 返回链接 JSON 路径如 data.url，空则自动探测
 }
 
@@ -92,6 +93,14 @@ func normalizeCustomHostConfig(config CustomHostConfig) (CustomHostConfig, error
 		return CustomHostConfig{}, fmt.Errorf("自定义图床 Key 传递方式不支持: %s", config.KeyMode)
 	}
 
+	config.KeyField = strings.TrimSpace(config.KeyField)
+	if config.KeyField == "" {
+		config.KeyField = "key"
+	}
+	if strings.ContainsAny(config.KeyField, " \t\r\n\"") {
+		return CustomHostConfig{}, errors.New("自定义图床 Key 字段名无效")
+	}
+
 	config.URLPath = strings.Trim(strings.TrimSpace(config.URLPath), ".")
 	return config, nil
 }
@@ -114,7 +123,7 @@ func uploadCustomSingleImage(ctx context.Context, client *http.Client, config Cu
 		return "", "", err
 	}
 	if config.Key != "" && config.KeyMode == CustomKeyModeForm {
-		if err := writer.WriteField("key", config.Key); err != nil {
+		if err := writer.WriteField(config.KeyField, config.Key); err != nil {
 			return "", "", err
 		}
 	}
@@ -169,6 +178,7 @@ var customURLCandidates = []string{
 }
 
 var customThumbCandidates = []string{
+	"thumb",
 	"thumbnail_url",
 	"thumb_url",
 	"data.thumbnail_url",

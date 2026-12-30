@@ -86,6 +86,7 @@ function imageHostFields(imageHost) {
         custom_host_key: custom.key || "",
         custom_host_file_field: custom.fileField || "file",
         custom_host_key_mode: custom.keyMode || "form",
+        custom_host_key_field: custom.keyField || "key",
         custom_host_url_path: custom.urlPath || "",
     };
 }

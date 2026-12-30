@@ -79,9 +79,16 @@ test("custom image host config survives saving and reloading", () => {
     saveAppState({
         ...loadAppState(),
         imageHostProvider: "custom",
-        customImageHost: { apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", urlPath: "image.url" },
+        customImageHost: { preset: "generic", apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", keyField: "token", urlPath: "image.url" },
     });
     const state = loadAppState();
     assert.equal(state.imageHostProvider, "custom");
-    assert.deepEqual(state.customImageHost, { apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", urlPath: "image.url" });
+    assert.deepEqual(state.customImageHost, { preset: "generic", apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", keyField: "token", urlPath: "image.url" });
+
+    // 预设参数以预设为准，旧缓存字段不一致时自动纠正。
+    saveAppState({
+        ...loadAppState(),
+        customImageHost: { preset: "chevereto", apiURL: "https://freeimage.host/api/1/upload", key: "k2", fileField: "file", keyMode: "bearer", keyField: "token", urlPath: "" },
+    });
+    assert.deepEqual(loadAppState().customImageHost, { preset: "chevereto", apiURL: "https://freeimage.host/api/1/upload", key: "k2", fileField: "source", keyMode: "form", keyField: "key", urlPath: "image.url" });
 });

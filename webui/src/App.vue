@@ -111,28 +111,41 @@
                         </div>
                         <template v-else>
                             <div class="field config-field-wide">
+                                <label for="custom-host-preset" class="field-label-muted">图床类型</label>
+                                <select id="custom-host-preset" class="config-text-input config-select-input" :value="customImageHost.preset" :disabled="busy" @change="handleImageHostPresetChange">
+                                    <option v-for="(preset, name) in imageHostPresets" :key="name" :value="name">{{ preset.label }}</option>
+                                </select>
+                                <p class="field-hint">{{ imageHostPresets[customImageHost.preset]?.hint }}</p>
+                            </div>
+                            <div class="field config-field-wide">
                                 <label for="custom-host-api-url" class="field-label-muted">自定义图床 API 地址</label>
-                                <input id="custom-host-api-url" v-model="customImageHost.apiURL" class="config-text-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://img.example.com/api/1/upload" :disabled="busy" />
+                                <input id="custom-host-api-url" v-model="customImageHost.apiURL" class="config-text-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" :placeholder="imageHostPresets[customImageHost.preset]?.apiPlaceholder" :disabled="busy" />
                             </div>
                             <div class="field config-field-wide">
                                 <label for="custom-host-key" class="field-label-muted">Key / Token（可空，仅存本机浏览器）</label>
                                 <input id="custom-host-key" v-model="customImageHost.key" class="config-text-input" type="password" autocomplete="off" spellcheck="false" placeholder="图床后台生成的 key" :disabled="busy" />
                             </div>
-                            <div class="field">
-                                <label for="custom-host-file-field" class="field-label-muted">文件字段名</label>
-                                <input id="custom-host-file-field" v-model="customImageHost.fileField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="file（Chevereto 填 source）" :disabled="busy" />
-                            </div>
-                            <div class="field">
-                                <label class="field-label-muted">Key 传递方式</label>
-                                <div class="domain-picker">
-                                    <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'form' }" :disabled="busy" @click="customImageHost.keyMode = 'form'">表单字段</button>
-                                    <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'bearer' }" :disabled="busy" @click="customImageHost.keyMode = 'bearer'">Bearer</button>
+                            <template v-if="customImageHost.preset === 'generic'">
+                                <div class="field">
+                                    <label for="custom-host-file-field" class="field-label-muted">文件字段名</label>
+                                    <input id="custom-host-file-field" v-model="customImageHost.fileField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="file" :disabled="busy" />
                                 </div>
-                            </div>
-                            <div class="field config-field-wide">
-                                <label for="custom-host-url-path" class="field-label-muted">返回链接 JSON 路径（可空，自动探测）</label>
-                                <input id="custom-host-url-path" v-model="customImageHost.urlPath" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="如 data.url；Chevereto image.url，兰空 data.links.url" :disabled="busy" />
-                            </div>
+                                <div class="field">
+                                    <label class="field-label-muted">Key 传递方式</label>
+                                    <div class="domain-picker">
+                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'form' }" :disabled="busy" @click="customImageHost.keyMode = 'form'">表单字段</button>
+                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'bearer' }" :disabled="busy" @click="customImageHost.keyMode = 'bearer'">Bearer</button>
+                                    </div>
+                                </div>
+                                <div v-if="customImageHost.keyMode === 'form'" class="field">
+                                    <label for="custom-host-key-field" class="field-label-muted">Key 字段名</label>
+                                    <input id="custom-host-key-field" v-model="customImageHost.keyField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="key" :disabled="busy" />
+                                </div>
+                                <div class="field config-field-wide">
+                                    <label for="custom-host-url-path" class="field-label-muted">返回链接 JSON 路径（可空，自动探测）</label>
+                                    <input id="custom-host-url-path" v-model="customImageHost.urlPath" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="如 data.url" :disabled="busy" />
+                                </div>
+                            </template>
                         </template>
                         <div class="field config-field-wide">
                             <label for="upload-proxy-url" class="field-label-muted">图床代理</label>
@@ -273,6 +286,7 @@ import TorrentDialog from "./components/TorrentDialog.vue";
 import { useMediaActions } from "./composables/useMediaActions";
 import { usePathBrowser } from "./composables/usePathBrowser";
 import { loadAppState, saveAppState } from "./utils/storage";
+import { IMAGE_HOST_PRESETS, applyImageHostPreset } from "./utils/image-host-presets";
 
 const repoUrl = "https://github.com/ss0927/minfo";
 const appVersion = `${import.meta.env.VITE_APP_VERSION || "dev"}`.trim() || "dev";
@@ -289,6 +303,10 @@ const contactSheet = ref(persistedState.contactSheet !== false);
 const pixhostDomain = ref(persistedState.pixhostDomain);
 const imageHostProvider = ref(persistedState.imageHostProvider);
 const customImageHost = ref({ ...persistedState.customImageHost });
+const imageHostPresets = IMAGE_HOST_PRESETS;
+const handleImageHostPresetChange = (event) => {
+    customImageHost.value = applyImageHostPreset(customImageHost.value, event?.target?.value);
+};
 const uploadProxyURL = ref(persistedState.uploadProxyURL);
 const bdinfoMode = ref(persistedState.bdinfoMode);
 const configExpanded = ref(persistedState.configExpanded);
@@ -616,6 +634,16 @@ watch(
 
 .config-number-input {
     width: 96px;
+}
+
+.config-select-input {
+    font-family: inherit;
+}
+
+.field-hint {
+    margin: 6px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
 }
 
 .panel-section-actions :deep(.actions) {
