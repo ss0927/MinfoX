@@ -71,8 +71,8 @@ func TestContactSheetJobAsyncLifecycle(t *testing.T) {
 	if job.Status != "succeeded" {
 		t.Fatalf("status = %q error=%q", job.Status, job.Error)
 	}
-	if gotOptions.SubtitleMode != screenshot.SubtitleModeOff {
-		t.Fatalf("subtitle mode = %q, want off (合图不挂字幕)", gotOptions.SubtitleMode)
+	if gotOptions.SubtitleMode != screenshot.SubtitleModeAuto {
+		t.Fatalf("subtitle mode = %q, want auto (继承界面字幕设置)", gotOptions.SubtitleMode)
 	}
 	if job.DownloadURL == "" {
 		t.Fatal("empty download url")

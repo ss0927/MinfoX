@@ -17,7 +17,8 @@ var generateContactSheet = screenshot.GenerateContactSheet
 
 var contactSheetAbsolutePathPattern = regexp.MustCompile(`/(?:[^\s:'"<>]+/)+[^\s:'"<>]*`)
 
-// generateContactSheetWithFallback 不挂字幕生成；HDR 失败后关闭 HDR 重试。上下文取消/超时时不做无意义重试。
+// generateContactSheetWithFallback 先按用户选择生成；失败后依次关闭字幕、
+// 再同时关闭 HDR 重试。上下文取消/超时时不做无意义重试。
 func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir string, options screenshot.ContactSheetOptions) (string, error) {
 	attempts := contactSheetFallbackAttempts(options)
 	var lastErr error
@@ -57,16 +58,19 @@ func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir str
 		}
 	}
 	if len(attempts) > 1 && ctx.Err() == nil {
-		return "", fmt.Errorf("%w（已自动降级重试：关闭 HDR）", lastErr)
+		return "", fmt.Errorf("%w（已自动降级重试：关闭字幕、关闭 HDR）", lastErr)
 	}
 	return "", lastErr
 }
 
 func contactSheetFallbackAttempts(options screenshot.ContactSheetOptions) []screenshot.ContactSheetOptions {
-	// 合图不挂字幕：所有尝试强制关闭字幕；HDR 先按请求，失败再关闭重试。
+	attempts := []screenshot.ContactSheetOptions{options}
+
 	noSubtitle := options
 	noSubtitle.SubtitleMode = screenshot.SubtitleModeOff
-	attempts := []screenshot.ContactSheetOptions{noSubtitle}
+	if noSubtitle != options {
+		attempts = append(attempts, noSubtitle)
+	}
 
 	noSubtitleNoHDR := noSubtitle
 	noSubtitleNoHDR.HDRProcessor = screenshot.HDRProcessorOff

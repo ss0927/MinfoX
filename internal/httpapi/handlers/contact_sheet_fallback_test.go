@@ -10,7 +10,7 @@ import (
 	"minfo/internal/screenshot"
 )
 
-func TestGenerateContactSheetWithFallbackForcesNoSubtitleThenDisablesHDR(t *testing.T) {
+func TestGenerateContactSheetWithFallbackDisablesSubtitleThenHDR(t *testing.T) {
 	old := generateContactSheet
 	defer func() { generateContactSheet = old }()
 
@@ -20,7 +20,7 @@ func TestGenerateContactSheetWithFallbackForcesNoSubtitleThenDisablesHDR(t *test
 		if onLog != nil {
 			onLog("ffmpeg failed for /private/media/movie.mkv")
 		}
-		if len(attempts) < 2 {
+		if len(attempts) < 3 {
 			return "", 0, errors.New("engine failed")
 		}
 		return filepath.Join(outputDir, "contact-sheet.jpg"), 20, nil
@@ -36,8 +36,9 @@ func TestGenerateContactSheetWithFallbackForcesNoSubtitleThenDisablesHDR(t *test
 	if !strings.HasSuffix(path, "contact-sheet.jpg") {
 		t.Fatalf("path = %q", path)
 	}
-	// 合图不挂字幕：即使请求 auto 也强制 off；HDR 失败后关 HDR 重试。
+	// 降级顺序：原设置 → 关字幕 → 关字幕+HDR。
 	want := []screenshot.ContactSheetOptions{
+		{SubtitleMode: screenshot.SubtitleModeAuto, HDRProcessor: screenshot.HDRProcessorLibplacebo},
 		{SubtitleMode: screenshot.SubtitleModeOff, HDRProcessor: screenshot.HDRProcessorLibplacebo},
 		{SubtitleMode: screenshot.SubtitleModeOff, HDRProcessor: screenshot.HDRProcessorOff},
 	}

@@ -373,7 +373,8 @@ const downloadContactSheet = async () => {
         form.append("path", path.value);
         form.append("count", "20");
         form.append("cols", "4");
-        // 合图不挂字幕；HDR / SAR 与普通截图共用当前选择。
+        // 与普通截图共用当前字幕 / HDR / SAR 选择，独立合图走同一截图引擎。
+        form.append("subtitle_mode", screenshotSubtitleMode.value);
         form.append("hdr_processor", screenshotHDRProcessor.value);
         form.append("size_mode", screenshotSizeMode.value);
         // 异步任务：生成可能超过反向代理同步超时，创建任务后轮询取图。
