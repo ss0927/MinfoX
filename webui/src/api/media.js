@@ -399,6 +399,7 @@ function normalizeContactSheetJobPayload(data = {}) {
         // 旧服务端无 preview_url 时退回 download 地址，<img> 仍可显示。
         previewURL: typeof data.preview_url === "string" && data.preview_url !== "" ? data.preview_url : (typeof data.download_url === "string" ? data.download_url : ""),
         filename: typeof data.filename === "string" ? data.filename : "",
+        fileSize: Number.isFinite(data.file_size) && data.file_size > 0 ? data.file_size : 0,
         error: typeof data.error === "string" ? data.error : "",
         logs: "",
         logEntries: [],

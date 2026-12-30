@@ -45,6 +45,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const contactSheetPreviewURL = ref("");
     const contactSheetDownloadURL = ref("");
     const contactSheetFilename = ref("");
+    const contactSheetFileSize = ref(0);
     const contactSheetFinishedAt = ref(0);
     const contactSheetPanelVisible = ref(false);
     const showContactSheetPanel = computed(() => contactSheetPanelVisible.value && contactSheetPreviewURL.value !== "");
@@ -582,6 +583,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         contactSheetPreviewURL.value = job.previewURL || job.downloadURL || "";
         contactSheetDownloadURL.value = job.downloadURL || job.previewURL || "";
         contactSheetFilename.value = job.filename || "contact-sheet.jpg";
+        contactSheetFileSize.value = Number.isFinite(job.fileSize) && job.fileSize > 0 ? job.fileSize : 0;
         contactSheetFinishedAt.value = finishedAt;
         contactSheetPanelVisible.value = contactSheetPreviewURL.value !== "";
         const record = { kind: "contact-sheet", jobId: job.jobId, label: "合图", finishedAt, sourcePath };
@@ -596,6 +598,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         contactSheetPreviewURL.value = "";
         contactSheetDownloadURL.value = "";
         contactSheetFilename.value = "";
+        contactSheetFileSize.value = 0;
         contactSheetFinishedAt.value = 0;
         delete lastTaskResultCache["contact-sheet"];
         const records = { ...lastTaskRecords.value };
@@ -1184,6 +1187,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         contactSheetPreviewURL,
         contactSheetDownloadURL,
         contactSheetFilename,
+        contactSheetFileSize,
         contactSheetFinishedAt,
         showContactSheetPanel,
         downloadContactSheet,

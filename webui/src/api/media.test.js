@@ -113,6 +113,7 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
                 download_url: "/api/contact-sheet-jobs/sheet-job/download",
                 preview_url: "/api/contact-sheet-jobs/sheet-job/preview",
                 filename: "video-contact-sheet.jpg",
+                file_size: 3066164,
             }),
         };
     });
@@ -123,5 +124,6 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
     assert.equal(created.previewURL, "/api/contact-sheet-jobs/sheet-job/preview");
     const fetched = await fetchContactSheetJob("sheet-job");
     assert.equal(fetched.filename, "video-contact-sheet.jpg");
+    assert.equal(fetched.fileSize, 3066164);
     assert.equal(fetched.downloadURL, "/api/contact-sheet-jobs/sheet-job/download");
 });

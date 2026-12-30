@@ -191,6 +191,7 @@
             :preview-url="contactSheetPreviewURL"
             :download-url="contactSheetDownloadURL"
             :filename="contactSheetFilename"
+            :file-size="contactSheetFileSize"
             :finished-label="contactSheetFinishedLabel"
             @clear="clearContactSheetPanel"
         />
@@ -352,6 +353,7 @@ const {
     contactSheetPreviewURL,
     contactSheetDownloadURL,
     contactSheetFilename,
+    contactSheetFileSize,
     contactSheetFinishedAt,
     showContactSheetPanel,
     downloadContactSheet,

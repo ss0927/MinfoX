@@ -77,6 +77,9 @@ func TestContactSheetJobAsyncLifecycle(t *testing.T) {
 	if job.DownloadURL == "" || job.PreviewURL == "" {
 		t.Fatalf("empty download/preview url: %+v", job)
 	}
+	if job.FileSize != 3 {
+		t.Fatalf("file size = %d, want 3", job.FileSize)
+	}
 	if job.Filename != "movie-contact-sheet.jpg" {
 		t.Fatalf("filename = %q", job.Filename)
 	}

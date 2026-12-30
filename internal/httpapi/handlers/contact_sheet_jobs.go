@@ -29,6 +29,7 @@ type contactSheetJob struct {
 	status      string // pending/running/succeeded/failed/canceled
 	errMessage  string
 	sheetPath   string
+	fileSize    int64
 	filename    string
 	tmpDir      string
 	createdAt   time.Time
@@ -48,6 +49,7 @@ type contactSheetJobResponse struct {
 	DownloadURL string `json:"download_url,omitempty"`
 	PreviewURL  string `json:"preview_url,omitempty"`
 	Filename    string `json:"filename,omitempty"`
+	FileSize    int64  `json:"file_size,omitempty"`
 	Error       string `json:"error,omitempty"`
 }
 
@@ -69,6 +71,7 @@ func (job *contactSheetJob) snapshot() contactSheetJobResponse {
 		Status:   job.status,
 		Error:    job.errMessage,
 		Filename: job.filename,
+		FileSize: job.fileSize,
 	}
 	if job.status == "succeeded" {
 		resp.DownloadURL = "/api/contact-sheet-jobs/" + job.id + "/download"
@@ -193,6 +196,12 @@ func (job *contactSheetJob) finish(status, sheetPath, errMessage string) {
 	defer job.mu.Unlock()
 	job.status = status
 	job.sheetPath = sheetPath
+	job.fileSize = 0
+	if sheetPath != "" {
+		if info, err := os.Stat(sheetPath); err == nil {
+			job.fileSize = info.Size()
+		}
+	}
 	job.errMessage = errMessage
 	job.completedAt = time.Now()
 }

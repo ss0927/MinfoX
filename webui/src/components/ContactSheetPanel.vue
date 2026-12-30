@@ -12,18 +12,24 @@
             <a class="contact-sheet-preview" :href="previewUrl" target="_blank" rel="noreferrer noopener">
                 <img :src="previewUrl" :alt="filename || '合图'" />
             </a>
-            <p v-if="filename" class="contact-sheet-filename" :title="filename">{{ filename }}</p>
+            <p v-if="filename || fileSizeLabel" class="contact-sheet-filename" :title="filename">{{ filename }}<span v-if="fileSizeLabel" class="contact-sheet-file-size">{{ filename ? " · " : "" }}{{ fileSizeLabel }}</span></p>
         </div>
     </section>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from "vue";
+import { formatFileSize } from "../utils/path-browser";
+
+const props = defineProps({
     previewUrl: { type: String, required: true },
     downloadUrl: { type: String, default: "" },
     filename: { type: String, default: "" },
+    fileSize: { type: Number, default: 0 },
     finishedLabel: { type: String, default: "" },
 });
+
+const fileSizeLabel = computed(() => formatFileSize(props.fileSize));
 
 defineEmits(["clear"]);
 </script>
@@ -97,6 +103,11 @@ defineEmits(["clear"]);
     width: 100%;
     height: auto;
     max-width: 100%;
+}
+.contact-sheet-file-size {
+    font-weight: 400;
+    color: var(--muted);
+    white-space: nowrap;
 }
 .contact-sheet-filename {
     margin: 0;
