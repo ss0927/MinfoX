@@ -229,6 +229,7 @@ import ScreenshotVariantPicker from "./components/ScreenshotVariantPicker.vue";
 import TorrentDialog from "./components/TorrentDialog.vue";
 import { useMediaActions } from "./composables/useMediaActions";
 import { usePathBrowser } from "./composables/usePathBrowser";
+import { contactSheetErrorMessage } from "./utils/contact-sheet-error";
 import { loadAppState, saveAppState } from "./utils/storage";
 
 const repoUrl = "https://github.com/ss0927/minfo";
@@ -378,8 +379,7 @@ const downloadContactSheet = async () => {
         form.append("size_mode", screenshotSizeMode.value);
         const resp = await fetch("/api/contact-sheet", { method: "POST", body: form });
         if (!resp.ok) {
-            const data = await resp.json().catch(() => ({}));
-            throw new Error(data.error || "合图生成失败");
+            throw new Error(await contactSheetErrorMessage(resp));
         }
         const blob = await resp.blob();
         const url = URL.createObjectURL(blob);

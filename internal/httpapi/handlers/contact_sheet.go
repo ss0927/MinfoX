@@ -8,6 +8,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -64,12 +65,13 @@ func ContactSheetHandler(w http.ResponseWriter, r *http.Request) {
 
 	tmpDir, err := os.MkdirTemp("", "minfo-contact-*")
 	if err != nil {
+		log.Printf("[contact-sheet] create temp dir failed error=%s", sanitizeContactSheetError(err.Error(), inputPath, ""))
 		transport.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	defer os.RemoveAll(tmpDir)
 
-	sheetPath, _, err := screenshot.GenerateContactSheet(ctx, inputPath, tmpDir, options, nil)
+	sheetPath, err := generateContactSheetWithFallback(ctx, inputPath, tmpDir, options)
 	if err != nil {
 		transport.WriteError(w, http.StatusInternalServerError, "合图生成失败: "+err.Error())
 		return
