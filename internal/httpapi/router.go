@@ -27,5 +27,7 @@ func NewHandler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/torrent-jobs/", handlers.TorrentJobHandler)
 	mux.HandleFunc("/api/path", handlers.PathSuggestHandler)
 	mux.HandleFunc("/api/contact-sheet", handlers.ContactSheetHandler)
+	mux.HandleFunc("/api/contact-sheet-jobs", handlers.ContactSheetJobsHandler)
+	mux.HandleFunc("/api/contact-sheet-jobs/", handlers.ContactSheetJobHandler)
 	return middleware.Logging(middleware.Authenticate(mux))
 }

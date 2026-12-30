@@ -17,7 +17,6 @@ import (
 
 	"minfo/internal/config"
 	"minfo/internal/httpapi/transport"
-	"minfo/internal/screenshot"
 )
 
 // ContactSheetHandler 处理 POST /api/contact-sheet：
@@ -45,14 +44,7 @@ func ContactSheetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cleanup()
 
-	options := screenshot.ContactSheetOptions{
-		Count:        clampFormInt(r.FormValue("count"), 20, 1, 40),
-		Cols:         clampFormInt(r.FormValue("cols"), 4, 1, 10),
-		ThumbWidth:   clampFormInt(r.FormValue("thumb_width"), 2560, 160, 3840),
-		SubtitleMode: screenshot.NormalizeSubtitleMode(r.FormValue("subtitle_mode")),
-		HDRProcessor: screenshot.NormalizeHDRProcessor(r.FormValue("hdr_processor")),
-		SizeMode:     screenshot.NormalizeSizeMode(r.FormValue("size_mode")),
-	}
+	options := parseContactSheetOptions(r)
 
 	if !tryAcquireJobSlot() {
 		transport.WriteError(w, http.StatusTooManyRequests, "已有任务正在运行，请稍后再试")

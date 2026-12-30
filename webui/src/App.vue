@@ -373,11 +373,28 @@ const downloadContactSheet = async () => {
         form.append("path", path.value);
         form.append("count", "20");
         form.append("cols", "4");
-        // 与普通截图共用当前字幕 / HDR / SAR 选择，独立合图走同一截图引擎。
-        form.append("subtitle_mode", screenshotSubtitleMode.value);
+        // 合图不挂字幕；HDR / SAR 与普通截图共用当前选择。
         form.append("hdr_processor", screenshotHDRProcessor.value);
         form.append("size_mode", screenshotSizeMode.value);
-        const resp = await fetch("/api/contact-sheet", { method: "POST", body: form });
+        // 异步任务：生成可能超过反向代理同步超时，创建任务后轮询取图。
+        const createResp = await fetch("/api/contact-sheet-jobs", { method: "POST", body: form });
+        if (!createResp.ok) {
+            throw new Error(await contactSheetErrorMessage(createResp));
+        }
+        const created = await createResp.json();
+        let job = created;
+        while (job.status === "pending" || job.status === "running") {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            const pollResp = await fetch(`/api/contact-sheet-jobs/${encodeURIComponent(created.job_id)}`);
+            if (!pollResp.ok) {
+                throw new Error(await contactSheetErrorMessage(pollResp));
+            }
+            job = await pollResp.json();
+        }
+        if (job.status !== "succeeded") {
+            throw new Error(job.error || "合图生成失败");
+        }
+        const resp = await fetch(job.download_url);
         if (!resp.ok) {
             throw new Error(await contactSheetErrorMessage(resp));
         }
