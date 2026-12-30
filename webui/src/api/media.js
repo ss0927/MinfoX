@@ -24,7 +24,7 @@ export async function createInfoJob(path, kind, fields = {}) {
 }
 
 export async function fetchInfoJob(jobId) {
-    const response = await fetch(`/api/info-jobs/${encodeURIComponent(jobId)}`, {
+    const response = await fetchJobStatus(`/api/info-jobs/${encodeURIComponent(jobId)}`, {
         cache: "no-store",
         headers: {
             "Cache-Control": "no-store",
@@ -74,7 +74,7 @@ export async function createScreenshotJob(path, variant, subtitleMode, hdrProces
 }
 
 export async function fetchScreenshotJob(jobId) {
-    const response = await fetch(`/api/screenshot-jobs/${encodeURIComponent(jobId)}`, {
+    const response = await fetchJobStatus(`/api/screenshot-jobs/${encodeURIComponent(jobId)}`, {
         cache: "no-store",
         headers: {
             "Cache-Control": "no-store",
@@ -146,7 +146,7 @@ export async function createTorrentJob(path, options = {}) {
 }
 
 export async function fetchTorrentJob(jobId) {
-    const response = await fetch(`/api/torrent-jobs/${encodeURIComponent(jobId)}`, {
+    const response = await fetchJobStatus(`/api/torrent-jobs/${encodeURIComponent(jobId)}`, {
         cache: "no-store",
         headers: {
             "Cache-Control": "no-store",
@@ -194,7 +194,7 @@ export async function createContactSheetJob(path, subtitleMode, hdrProcessor, si
 }
 
 export async function fetchContactSheetJob(jobId) {
-    const response = await fetch(`/api/contact-sheet-jobs/${encodeURIComponent(jobId)}`, {
+    const response = await fetchJobStatus(`/api/contact-sheet-jobs/${encodeURIComponent(jobId)}`, {
         cache: "no-store",
         headers: { "Cache-Control": "no-store" },
     });
@@ -234,6 +234,16 @@ export function startPreparedDownload(url, filename = "") {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
+}
+
+
+// 状态轮询请求加超时：移动网络切换时 fetch 可能长时间挂起而不报错，
+// 超时后抛错，由轮询层退避重试，避免假死在一次请求上。
+async function fetchJobStatus(url, options = {}) {
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(15000)
+        : undefined;
+    return fetch(url, { ...options, signal });
 }
 
 async function postForm(url, fields = {}) {

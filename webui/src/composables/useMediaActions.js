@@ -18,6 +18,7 @@ import {
 } from "../api/media";
 import { clearActiveTask, clearLastTaskResult, clearLastZipResult, loadActiveTask, loadLastTaskResults, loadLastZipResult, saveActiveTask, saveLastTaskResult, saveLastZipResult } from "../utils/storage";
 import { buildBBCodeText, buildCopyText, buildLinkText, copyText, extractDirectLinks, mergeOutputLinks } from "../utils/output";
+import { fetchJobWithRetry, shouldClearActiveTask, waitForAsyncJob as pollAsyncJob } from "../utils/async-job";
 
 export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, pixhostDomain, uploadProxyURL, hasInput, contactSheet) {
     const outputText = ref("");
@@ -199,75 +200,21 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         logConsoleLogs(`${label} failed`, err?.logs, err?.logEntries, true);
     };
 
-    const waitForAsyncJob = async (fetchJob, jobId, label, onProgress) => {
-        let printedLogCount = 0;
-        let failureStartedAt = 0;
-        let consecutiveFailures = 0;
-
-        for (;;) {
-            let job;
-            try {
-                job = await fetchJob(jobId);
-                failureStartedAt = 0;
-                consecutiveFailures = 0;
-            } catch (err) {
-                // 404 = 任务已不存在/过期，放弃；其余（熄屏、切后台、网络抖动）
-                // 退避重试，回到前台后自动续上，最长容忍 30 分钟。
-                if (err?.status === 404) {
-                    throw err;
-                }
-                if (failureStartedAt === 0) {
-                    failureStartedAt = Date.now();
-                }
-                if (Date.now() - failureStartedAt > 30 * 60 * 1000) {
-                    throw err;
-                }
-                consecutiveFailures += 1;
-                await sleep(Math.min(1000 * 2 ** consecutiveFailures, 5000));
-                continue;
-            }
-            const currentLogEntries = Array.isArray(job.logEntries) ? job.logEntries : [];
-            if (currentLogEntries.length > printedLogCount) {
-                logConsoleLogs(label, "", currentLogEntries.slice(printedLogCount));
-                printedLogCount = currentLogEntries.length;
-            }
-
-            if (typeof onProgress === "function") {
-                onProgress(job);
-            }
-
-            switch (job.status) {
-                case "pending":
-                case "running":
-                    await sleep(1000);
-                    continue;
-                case "canceling":
-                    await sleep(500);
-                    continue;
-                case "succeeded":
-                    return job;
-                case "canceled": {
-                    const error = buildAsyncJobError(job);
-                    error.logEntriesPrinted = currentLogEntries.length > 0 && printedLogCount >= currentLogEntries.length;
-                    throw error;
-                }
-                case "failed": {
-                    const error = buildAsyncJobError(job);
-                    error.logEntriesPrinted = currentLogEntries.length > 0 && printedLogCount >= currentLogEntries.length;
-                    throw error;
-                }
-                default: {
-                    const error = buildAsyncJobError({
-                        error: `未知任务状态：${job.status || "unknown"}`,
-                        logs: job.logs,
-                        logEntries: job.logEntries,
-                    });
-                    error.logEntriesPrinted = currentLogEntries.length > 0 && printedLogCount >= currentLogEntries.length;
-                    throw error;
-                }
-            }
-        }
-    };
+    // 轮询网络容错在 utils/async-job：Failed to fetch/5xx 退避重试，
+    // 只有 404 过期或 failed/canceled 终态才放弃并清 activeTask。
+    const waitForAsyncJob = (fetchJob, jobId, label, onProgress) =>
+        pollAsyncJob(fetchJob, jobId, {
+            onProgress,
+            onLogEntries: (entries) => logConsoleLogs(label, "", entries),
+            buildTerminalError: (job) =>
+                job.status === "failed" || job.status === "canceled"
+                    ? buildAsyncJobError(job)
+                    : buildAsyncJobError({
+                          error: `未知任务状态：${job.status || "unknown"}`,
+                          logs: job.logs,
+                          logEntries: job.logEntries,
+                      }),
+        });
 
     watch(path, (nextValue, previousValue) => {
         if (normalizeTargetPath(nextValue) === normalizeTargetPath(previousValue)) {
@@ -382,7 +329,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: action === "bdinfo" ? "bdinfo" : "mediainfo", jobId: trackedTask.jobId, label, finishedAt: Date.now(), sourcePath: path.value.trim() });
             setOutputText(result.output || "没有输出。");
         } catch (err) {
-            if (err?.terminal || err?.status === 404) {
+            if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
             }
             logTaskError(baseTask.logLabel, err);
@@ -394,7 +341,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 return;
             }
 
-            if (!err?.terminal && err?.status !== 404) {
+            if (!shouldClearActiveTask(err)) {
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
@@ -450,7 +397,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             startPreparedDownload(new URL(result.downloadURL, window.location.origin).toString());
             setOutputText(jobId === "" ? "截图已生成。" : "截图已生成，正在恢复下载。");
         } catch (err) {
-            if (err?.terminal || err?.status === 404) {
+            if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
             }
             logTaskError(baseTask.logLabel, err);
@@ -462,7 +409,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 return;
             }
 
-            if (!err?.terminal && err?.status !== 404) {
+            if (!shouldClearActiveTask(err)) {
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
@@ -530,7 +477,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: "links", jobId: trackedTask.jobId, label: "图床链接", finishedAt: Date.now(), sourcePath: path.value.trim() });
             applyLinkResult(action, result.output || "", result, baseLinkItems, replaceItemId);
         } catch (err) {
-            if (err?.terminal || err?.status === 404) {
+            if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
             }
             logTaskError(baseTask.logLabel, err);
@@ -547,7 +494,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 return;
             }
 
-            if (!err?.terminal && err?.status !== 404) {
+            if (!shouldClearActiveTask(err)) {
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
@@ -605,7 +552,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             showNotice("种子已开始下载。", "success");
             return true;
         } catch (err) {
-            if (err?.terminal || err?.status === 404) {
+            if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
             }
             logTaskError(baseTask.logLabel, err);
@@ -617,7 +564,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 return false;
             }
 
-            if (!err?.terminal && err?.status !== 404) {
+            if (!shouldClearActiveTask(err)) {
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return false;
             }
@@ -685,7 +632,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             applyContactSheetResult(result, Date.now(), trackedTask.sourcePath);
             showNotice("合图已生成。", "success");
         } catch (err) {
-            if (err?.terminal || err?.status === 404) {
+            if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
             }
             logTaskError(baseTask.logLabel, err);
@@ -693,7 +640,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 showNotice("合图任务已取消。");
                 return;
             }
-            if (!err?.terminal && err?.status !== 404) {
+            if (!shouldClearActiveTask(err)) {
                 showNotice("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
@@ -896,7 +843,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             return;
         }
         try {
-            const job = await fetchScreenshotJob(saved.jobId);
+            const job = await fetchJobWithRetry(fetchScreenshotJob, saved.jobId, { retryWindowMs: 2 * 60 * 1000 });
             if (Array.isArray(job.resultFiles) && job.resultFiles.length > 0) {
                 resultItems.value = job.resultFiles;
                 resultZipURL.value = job.resultZipURL || "";
@@ -954,13 +901,15 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 continue;
             }
             try {
-                const job = kind === "mediainfo" || kind === "bdinfo"
-                    ? await fetchInfoJob(record.jobId)
+                // 恢复读取同样退避重试网络错误；只有 404 才清记录（见 catch）。
+                const fetchJob = kind === "mediainfo" || kind === "bdinfo"
+                    ? fetchInfoJob
                     : kind === "torrent"
-                        ? await fetchTorrentJob(record.jobId)
+                        ? fetchTorrentJob
                         : kind === "contact-sheet"
-                            ? await fetchContactSheetJob(record.jobId)
-                            : await fetchScreenshotJob(record.jobId);
+                            ? fetchContactSheetJob
+                            : fetchScreenshotJob;
+                const job = await fetchJobWithRetry(fetchJob, record.jobId, { retryWindowMs: 2 * 60 * 1000 });
                 if (job.status !== "succeeded") {
                     continue;
                 }
@@ -1177,11 +1126,14 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         setLinkStatusText(`已移除 1 条图床链接，当前共 ${nextItems.length} 条。`);
     };
 
-    void (async () => {
-        await resumePersistedTask();
-        await restoreLastScreenshotResult();
-        await restoreLastTaskResult();
-    })();
+    const recoverPersistedState = () => {
+        void (async () => {
+            await resumePersistedTask();
+            await restoreLastScreenshotResult();
+            await restoreLastTaskResult();
+        })();
+    };
+    recoverPersistedState();
     if (typeof document !== "undefined") {
         document.addEventListener("visibilitychange", () => {
             if (document.visibilityState !== "visible") {
@@ -1189,12 +1141,14 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
             // 熄屏/切后台回来：有进行中任务则恢复轮询并显示结果；
             // 轮询还在跑时 busy 为 true，resume 内部会跳过，不重复。
-            void (async () => {
-                await resumePersistedTask();
-                await restoreLastScreenshotResult();
-                await restoreLastTaskResult();
-            })();
+            recoverPersistedState();
         });
+    }
+    if (typeof window !== "undefined") {
+        // 移动网络断开又恢复时主动续上：activeTask 未被网络错误清除，
+        // 这里重新轮询/恢复结果，不必等用户刷新页面。
+        window.addEventListener("online", recoverPersistedState);
+        window.addEventListener("pageshow", recoverPersistedState);
     }
 
     return {
