@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"minfo/internal/httpapi/transport"
+	"minfo/internal/screenshot"
 )
 
 const (
@@ -39,9 +40,10 @@ type screenshotJob struct {
 	hdrProcessor    string
 	sizeMode        string
 	count           int
-	contactSheet bool
+	contactSheet    bool
 	proxyURL        string
 	pixhostDomain   string
+	uploadOptions   screenshot.UploadOptions
 	timestamps      []string
 	status          string
 	output          string
@@ -87,6 +89,7 @@ func createScreenshotJob(request screenshotRequest) (*screenshotJob, error) {
 		contactSheet:  request.ContactSheet,
 		proxyURL:      request.ProxyURL,
 		pixhostDomain: request.PixhostDomain,
+		uploadOptions: request.UploadOptions,
 		timestamps:    append([]string(nil), request.Timestamps...),
 		status:        screenshotJobStatusPending,
 		createdAt:     now,

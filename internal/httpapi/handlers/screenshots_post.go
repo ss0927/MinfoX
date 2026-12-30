@@ -62,10 +62,7 @@ func handleScreenshotsPost(w http.ResponseWriter, r *http.Request) {
 			request.SizeMode,
 			request.Count,
 			request.ContactSheet,
-			screenshot.UploadOptions{
-				ProxyURL: request.ProxyURL,
-				Domain:   request.PixhostDomain,
-			},
+			request.UploadOptions,
 			logger.LogLine,
 		)
 		if err != nil {

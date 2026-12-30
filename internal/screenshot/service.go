@@ -99,6 +99,11 @@ func NormalizePixhostDomain(value string) (string, error) {
 	return screenshotpixhost.NormalizeDomain(value)
 }
 
+// NormalizeUploadOptions 校验并规范化图床选择与自定义图床配置。
+func NormalizeUploadOptions(options UploadOptions) (UploadOptions, error) {
+	return screenshotpixhost.NormalizeUploadOptions(options)
+}
+
 // uploadScreenshotResult 会上传截图结果，并合并截图与上传阶段日志。
 func uploadScreenshotResult(ctx context.Context, screenshotResult ScreenshotsResult, options UploadOptions, onLog LogHandler, onItem UploadItemHandler) (UploadResult, error) {
 	originalURLs, originalLogs := prepareOriginalPNGDownloads(screenshotResult, onLog)

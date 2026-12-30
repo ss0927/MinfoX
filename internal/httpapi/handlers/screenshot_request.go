@@ -27,6 +27,7 @@ type screenshotRequest struct {
 	ContactSheet  bool
 	ProxyURL      string
 	PixhostDomain string
+	UploadOptions screenshot.UploadOptions
 	Timestamps    []string
 }
 
@@ -58,6 +59,23 @@ func parseScreenshotFormRequest(r *http.Request) (screenshotRequest, error) {
 		return screenshotRequest{}, err
 	}
 
+	uploadOptions, err := screenshot.NormalizeUploadOptions(screenshot.UploadOptions{
+		ProxyURL: proxyURL,
+		Domain:   pixhostDomain,
+		Provider: r.FormValue("image_host_provider"),
+		Custom: screenshot.CustomHostConfig{
+			APIURL:    r.FormValue("custom_host_api_url"),
+			Key:       r.FormValue("custom_host_key"),
+			FileField: r.FormValue("custom_host_file_field"),
+			KeyMode:   r.FormValue("custom_host_key_mode"),
+			URLPath:   r.FormValue("custom_host_url_path"),
+		},
+	})
+	if err != nil {
+		cleanup()
+		return screenshotRequest{}, err
+	}
+
 	options := normalizeScreenshotFormOptions(r)
 	timestamps, err := normalizeScreenshotFormTimestamps(r)
 	if err != nil {
@@ -80,6 +98,7 @@ func parseScreenshotFormRequest(r *http.Request) (screenshotRequest, error) {
 		Count:         options.Count,
 		ProxyURL:      proxyURL,
 		PixhostDomain: pixhostDomain,
+		UploadOptions: uploadOptions,
 		Timestamps:    timestamps,
 	}, nil
 }

@@ -12,6 +12,14 @@ const DEFAULT_STATE = {
     screenshotCount: 4,
     contactSheet: true,
     pixhostDomain: "pixhost.to",
+    imageHostProvider: "pixhost",
+    customImageHost: {
+        apiURL: "",
+        key: "",
+        fileField: "file",
+        keyMode: "form",
+        urlPath: "",
+    },
     uploadProxyURL: "",
     configExpanded: false,
     bdinfoMode: "code",
@@ -28,17 +36,17 @@ const DEFAULT_STATE = {
 
 export function loadAppState() {
     if (!isStorageAvailable()) {
-        return { ...DEFAULT_STATE };
+        return normalizeState({});
     }
 
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (!raw) {
-            return { ...DEFAULT_STATE };
+            return normalizeState({});
         }
         return normalizeState(JSON.parse(raw));
     } catch {
-        return { ...DEFAULT_STATE };
+        return normalizeState({});
     }
 }
 
@@ -143,6 +151,8 @@ function normalizeState(value) {
         screenshotCount: normalizeScreenshotCount(source.screenshotCount),
         contactSheet: source.contactSheet !== false,
         pixhostDomain: normalizePixhostDomain(source.pixhostDomain),
+        imageHostProvider: source.imageHostProvider === "custom" ? "custom" : "pixhost",
+        customImageHost: normalizeCustomImageHost(source.customImageHost),
         uploadProxyURL: normalizeUploadProxyURL(source.uploadProxyURL),
         configExpanded: source.configExpanded === true,
         bdinfoMode: normalizeBDInfoMode(source.bdinfoMode),
@@ -232,6 +242,18 @@ function normalizeScreenshotCount(value) {
 
 function normalizeUploadProxyURL(value) {
     return typeof value === "string" ? value.trim() : DEFAULT_STATE.uploadProxyURL;
+}
+
+function normalizeCustomImageHost(value) {
+    const source = value && typeof value === "object" ? value : {};
+    const defaults = DEFAULT_STATE.customImageHost;
+    return {
+        apiURL: typeof source.apiURL === "string" ? source.apiURL.trim() : defaults.apiURL,
+        key: typeof source.key === "string" ? source.key : defaults.key,
+        fileField: typeof source.fileField === "string" && source.fileField.trim() !== "" ? source.fileField.trim() : defaults.fileField,
+        keyMode: source.keyMode === "bearer" ? "bearer" : "form",
+        urlPath: typeof source.urlPath === "string" ? source.urlPath.trim() : defaults.urlPath,
+    };
 }
 
 function normalizePixhostDomain(value) {

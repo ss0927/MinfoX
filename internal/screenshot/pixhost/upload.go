@@ -21,19 +21,35 @@ func UploadImagesWithOptions(ctx context.Context, files, lossyFiles []string, ma
 		return Result{Logs: batch.logs()}, errors.New("no uploadable screenshots were found")
 	}
 
+	options, err := NormalizeUploadOptions(options)
+	if err != nil {
+		batch.appendLog("图床配置无效: %s", err.Error())
+		return Result{Logs: batch.logs()}, err
+	}
+
 	batch.appendLog("开始处理 %d 个文件...", len(images))
 	client, err := newHTTPClient(options)
 	if err != nil {
 		batch.appendLog("代理设置无效: %s", err.Error())
 		return Result{Logs: batch.logs()}, err
 	}
-	apiURL, err := endpoint(options)
-	if err != nil {
-		batch.appendLog("Pixhost 域名无效: %s", err.Error())
-		return Result{Logs: batch.logs()}, err
+	apiURL := ""
+	if options.Provider != ProviderCustom {
+		var err error
+		apiURL, err = endpoint(options)
+		if err != nil {
+			batch.appendLog("Pixhost 域名无效: %s", err.Error())
+			return Result{Logs: batch.logs()}, err
+		}
 	}
 	for _, imagePath := range images {
-		directURL, thumbnailURL, err := uploadSingleImage(ctx, client, apiURL, imagePath)
+		var directURL, thumbnailURL string
+		var err error
+		if options.Provider == ProviderCustom {
+			directURL, thumbnailURL, err = uploadCustomSingleImage(ctx, client, options.Custom, imagePath)
+		} else {
+			directURL, thumbnailURL, err = uploadSingleImage(ctx, client, apiURL, imagePath)
+		}
 		if err != nil {
 			batch.recordFailure(imagePath, err)
 			continue

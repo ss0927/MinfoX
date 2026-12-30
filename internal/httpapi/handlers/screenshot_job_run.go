@@ -49,10 +49,7 @@ func (j *screenshotJob) run() {
 
 	switch j.mode {
 	case screenshot.ModeLinks:
-		uploadOptions := screenshot.UploadOptions{
-			ProxyURL: j.proxyURL,
-			Domain:   j.pixhostDomain,
-		}
+		uploadOptions := j.uploadOptions
 		onItem := func(item screenshot.UploadedImage) {
 			j.appendLinkItem(buildTransportImageLinkItem(item))
 		}

@@ -73,3 +73,15 @@ test("contact sheet active task and last result survive saving and reloading", a
     saveLastTaskResult({ kind: "contact-sheet", jobId: "sheet-job", label: "合图", finishedAt: 456, sourcePath: "/media/video.mkv" });
     assert.equal(loadLastTaskResults()["contact-sheet"].jobId, "sheet-job");
 });
+
+test("custom image host config survives saving and reloading", () => {
+    assert.equal(loadAppState().imageHostProvider, "pixhost");
+    saveAppState({
+        ...loadAppState(),
+        imageHostProvider: "custom",
+        customImageHost: { apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", urlPath: "image.url" },
+    });
+    const state = loadAppState();
+    assert.equal(state.imageHostProvider, "custom");
+    assert.deepEqual(state.customImageHost, { apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", urlPath: "image.url" });
+});

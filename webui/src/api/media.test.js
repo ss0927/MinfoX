@@ -127,3 +127,22 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
     assert.equal(fetched.fileSize, 3066164);
     assert.equal(fetched.downloadURL, "/api/contact-sheet-jobs/sheet-job/download");
 });
+
+test("custom image host config is sent with links job, pixhost by default", async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        requests.push(options.body);
+        return { ok: true, json: async () => ({ ok: true, job_id: "j", status: "pending" }) };
+    });
+    await createScreenshotJob("/media/v.mkv", "png", "auto", "off", "auto", 4, "links", "", "pixhost.to", [], true,
+        { provider: "custom", custom: { apiURL: "https://img.example.com/api/upload", key: "k1", fileField: "source", keyMode: "bearer", urlPath: "image.url" } });
+    await createScreenshotJob("/media/v.mkv", "png", "auto", "off", "auto", 4, "links");
+    assert.equal(requests[0].get("image_host_provider"), "custom");
+    assert.equal(requests[0].get("custom_host_api_url"), "https://img.example.com/api/upload");
+    assert.equal(requests[0].get("custom_host_key"), "k1");
+    assert.equal(requests[0].get("custom_host_file_field"), "source");
+    assert.equal(requests[0].get("custom_host_key_mode"), "bearer");
+    assert.equal(requests[0].get("custom_host_url_path"), "image.url");
+    assert.equal(requests[1].get("image_host_provider"), "pixhost");
+    assert.equal(requests[1].get("custom_host_key"), null);
+});

@@ -48,6 +48,9 @@ type UploadItemHandler = screenshotpixhost.UploadItemHandler
 // UploadOptions 表示图床上传时的可选运行参数。
 type UploadOptions = screenshotpixhost.UploadOptions
 
+// CustomHostConfig 表示自定义图床的一次上传配置（前端传入，服务端不存储）。
+type CustomHostConfig = screenshotpixhost.CustomHostConfig
+
 // UploadResult 表示一次截图上传流程返回的直链文本和日志。
 type UploadResult struct {
 	Output          string

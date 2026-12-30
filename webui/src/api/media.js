@@ -52,7 +52,7 @@ export async function cancelInfoJob(jobId) {
     return data;
 }
 
-export async function createScreenshotJob(path, variant, subtitleMode, hdrProcessor, sizeMode, count, mode, proxyURL = "", pixhostDomain = "", timestamps = [], contactSheet = true) {
+export async function createScreenshotJob(path, variant, subtitleMode, hdrProcessor, sizeMode, count, mode, proxyURL = "", pixhostDomain = "", timestamps = [], contactSheet = true, imageHost = null) {
     const response = await postForm("/api/screenshot-jobs", {
         path,
         mode,
@@ -65,12 +65,29 @@ export async function createScreenshotJob(path, variant, subtitleMode, hdrProces
         proxy_url: proxyURL,
         pixhost_domain: pixhostDomain,
         timestamp: Array.isArray(timestamps) ? timestamps : [],
+        ...imageHostFields(imageHost),
     });
     const data = normalizeScreenshotJobPayload(await safeReadJSON(response));
     if (!response.ok || !data.ok || typeof data.jobId !== "string" || data.jobId.trim() === "") {
         throw buildResponseError(data.error || "截图任务创建失败。", data);
     }
     return data;
+}
+
+// 图床选择字段：自定义时带上配置（key 只随请求传后端，不在服务端存储）。
+function imageHostFields(imageHost) {
+    if (!imageHost || imageHost.provider !== "custom") {
+        return { image_host_provider: "pixhost" };
+    }
+    const custom = imageHost.custom || {};
+    return {
+        image_host_provider: "custom",
+        custom_host_api_url: custom.apiURL || "",
+        custom_host_key: custom.key || "",
+        custom_host_file_field: custom.fileField || "file",
+        custom_host_key_mode: custom.keyMode || "form",
+        custom_host_url_path: custom.urlPath || "",
+    };
 }
 
 export async function fetchScreenshotJob(jobId) {

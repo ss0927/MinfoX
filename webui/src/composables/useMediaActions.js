@@ -20,7 +20,7 @@ import { clearActiveTask, clearLastTaskResult, clearLastZipResult, loadActiveTas
 import { buildBBCodeText, buildCopyText, buildLinkText, copyText, extractDirectLinks, mergeOutputLinks } from "../utils/output";
 import { fetchJobWithRetry, shouldClearActiveTask, waitForAsyncJob as pollAsyncJob } from "../utils/async-job";
 
-export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, pixhostDomain, uploadProxyURL, hasInput, contactSheet) {
+export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, pixhostDomain, uploadProxyURL, hasInput, contactSheet, imageHostProvider, customImageHost) {
     const outputText = ref("");
     const linkItems = ref([]);
     const downloadingOriginalIds = ref([]);
@@ -458,6 +458,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                     pixhostDomain.value,
                     requestedTimestamps,
                     contactSheet.value,
+                    { provider: imageHostProvider?.value || "pixhost", custom: customImageHost?.value || {} },
                 );
                 applyLinkProgress(action, job.status, job.progress);
                 trackedTask = {

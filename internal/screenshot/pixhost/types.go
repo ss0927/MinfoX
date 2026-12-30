@@ -25,6 +25,8 @@ type LogHandler = screenshotruntime.LineHandler
 type UploadOptions struct {
 	ProxyURL string
 	Domain   string
+	Provider string // pixhost（默认）/ custom
+	Custom   CustomHostConfig
 }
 
 // Result 表示一次 Pixhost 上传批次返回的直链、日志和图片结果。
