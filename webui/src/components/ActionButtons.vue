@@ -51,6 +51,9 @@
             </span>
             <span>{{ props.contactSheetBusy ? "合图生成中..." : "生成合图" }}</span>
         </button>
+        <button v-if="props.lastHints['contact-sheet']" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'contact-sheet')">
+            <span>查看上次合图 {{ formatTime(props.lastHints['contact-sheet'].finishedAt) }}</span>
+        </button>
     </div>
 </template>
 

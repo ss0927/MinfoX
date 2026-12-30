@@ -183,7 +183,7 @@ function normalizeVariant(value) {
 }
 
 function normalizeTaskJobType(value) {
-    return value === "info" || value === "screenshot" || value === "torrent" ? value : "";
+    return value === "info" || value === "screenshot" || value === "torrent" || value === "contact-sheet" ? value : "";
 }
 
 function normalizeTaskAction(value) {
@@ -195,6 +195,7 @@ function normalizeTaskAction(value) {
         case "append-links":
         case "rerender-jpg":
         case "make-torrent":
+        case "contact-sheet":
             return value;
         default:
             return "";
@@ -202,7 +203,7 @@ function normalizeTaskAction(value) {
 }
 
 function normalizeTaskPanel(value) {
-    return value === "output" || value === "links" ? value : "";
+    return value === "output" || value === "links" || value === "contact-sheet" ? value : "";
 }
 
 function normalizeSubtitleMode(value) {
@@ -275,9 +276,9 @@ function isStorageAvailable() {
     return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 }
 
-// 通用「上次结果」记录：按功能 kind 分别保存（mediainfo/bdinfo/links/torrent），
+// 通用「上次结果」记录：按功能 kind 分别保存（mediainfo/bdinfo/links/torrent/contact-sheet），
 // 与下载截图的 last-zip-result 同模式（保留 1 小时，主动点击才显示）。
-const LAST_TASK_KINDS = ["mediainfo", "bdinfo", "links", "torrent"];
+const LAST_TASK_KINDS = ["mediainfo", "bdinfo", "links", "torrent", "contact-sheet"];
 
 export function loadLastTaskResults() {
     if (!isStorageAvailable()) return {};

@@ -55,3 +55,21 @@ test("HDR conversion can remain disabled after saving and reloading", () => {
     values.set("minfo:webui:state:v1", JSON.stringify({ screenshotHDRProcessor: "invalid" }));
     assert.equal(loadAppState().screenshotHDRProcessor, "libplacebo");
 });
+
+test("contact sheet active task and last result survive saving and reloading", async () => {
+    const { loadActiveTask, loadLastTaskResults, saveActiveTask, saveLastTaskResult } = await import("./storage.js");
+    saveActiveTask({
+        jobType: "contact-sheet",
+        action: "contact-sheet",
+        panel: "contact-sheet",
+        jobId: "sheet-job",
+        logLabel: "contact sheet",
+        sourcePath: "/media/video.mkv",
+        createdAt: 123,
+    });
+    assert.equal(loadActiveTask().jobId, "sheet-job");
+    assert.equal(loadActiveTask().jobType, "contact-sheet");
+
+    saveLastTaskResult({ kind: "contact-sheet", jobId: "sheet-job", label: "合图", finishedAt: 456, sourcePath: "/media/video.mkv" });
+    assert.equal(loadLastTaskResults()["contact-sheet"].jobId, "sheet-job");
+});

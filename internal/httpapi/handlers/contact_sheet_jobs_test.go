@@ -74,8 +74,11 @@ func TestContactSheetJobAsyncLifecycle(t *testing.T) {
 	if gotOptions.SubtitleMode != screenshot.SubtitleModeAuto {
 		t.Fatalf("subtitle mode = %q, want auto (继承界面字幕设置)", gotOptions.SubtitleMode)
 	}
-	if job.DownloadURL == "" {
-		t.Fatal("empty download url")
+	if job.DownloadURL == "" || job.PreviewURL == "" {
+		t.Fatalf("empty download/preview url: %+v", job)
+	}
+	if job.Filename != "movie-contact-sheet.jpg" {
+		t.Fatalf("filename = %q", job.Filename)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, job.DownloadURL, nil)
@@ -86,5 +89,18 @@ func TestContactSheetJobAsyncLifecycle(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Fatalf("content type = %q", ct)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment;") {
+		t.Fatalf("download disposition = %q", cd)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, job.PreviewURL, nil)
+	rec = httptest.NewRecorder()
+	ContactSheetJobHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview status = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "inline;") {
+		t.Fatalf("preview disposition = %q", cd)
 	}
 }

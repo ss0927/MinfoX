@@ -46,6 +46,8 @@ type contactSheetJobResponse struct {
 	JobID       string `json:"job_id,omitempty"`
 	Status      string `json:"status,omitempty"`
 	DownloadURL string `json:"download_url,omitempty"`
+	PreviewURL  string `json:"preview_url,omitempty"`
+	Filename    string `json:"filename,omitempty"`
 	Error       string `json:"error,omitempty"`
 }
 
@@ -59,14 +61,18 @@ func writeContactSheetJobResponse(w http.ResponseWriter, status int, payload con
 func (job *contactSheetJob) snapshot() contactSheetJobResponse {
 	job.mu.RLock()
 	defer job.mu.RUnlock()
+	// 与其他异步任务一致：任务存在即 ok=true，失败由 status/error 表达，
+	// 前端 waitForAsyncJob 统一处理终态。
 	resp := contactSheetJobResponse{
-		OK:     job.status != "failed" && job.status != "canceled",
-		JobID:  job.id,
-		Status: job.status,
-		Error:  job.errMessage,
+		OK:       true,
+		JobID:    job.id,
+		Status:   job.status,
+		Error:    job.errMessage,
+		Filename: job.filename,
 	}
 	if job.status == "succeeded" {
 		resp.DownloadURL = "/api/contact-sheet-jobs/" + job.id + "/download"
+		resp.PreviewURL = "/api/contact-sheet-jobs/" + job.id + "/preview"
 	}
 	return resp
 }
@@ -206,7 +212,7 @@ func ContactSheetJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(parts) == 2 && parts[1] == "download" {
+	if len(parts) == 2 && (parts[1] == "download" || parts[1] == "preview") {
 		if r.Method != http.MethodGet {
 			writeContactSheetJobResponse(w, http.StatusMethodNotAllowed, contactSheetJobResponse{Error: "method not allowed"})
 			return
@@ -219,8 +225,13 @@ func ContactSheetJobHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
+		// preview 用 inline 供页面 <img> 直接显示，download 用 attachment 保存文件。
+		disposition := "attachment"
+		if parts[1] == "preview" {
+			disposition = "inline"
+		}
 		w.Header().Set("Content-Disposition",
-			fmt.Sprintf("attachment; filename*=UTF-8''%s", urlPathEscape(filename)))
+			fmt.Sprintf("%s; filename*=UTF-8''%s", disposition, urlPathEscape(filename)))
 		http.ServeFile(w, r, sheetPath)
 		return
 	}

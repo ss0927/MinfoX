@@ -97,3 +97,31 @@ test("lossless PNG download uses original bytes and screenshot filename", async 
     assert.equal(anchor.href, "blob:lossless-original");
     assert.deepEqual(new Uint8Array(await downloadedBlob.arrayBuffer()), bytes);
 });
+
+test("contact sheet job create/fetch carry render options and preview URL", async (t) => {
+    const { createContactSheetJob, fetchContactSheetJob } = await import("./media.js");
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        requests.push({ url, options });
+        return {
+            ok: true,
+            status: 202,
+            json: async () => ({
+                ok: true,
+                job_id: "sheet-job",
+                status: "succeeded",
+                download_url: "/api/contact-sheet-jobs/sheet-job/download",
+                preview_url: "/api/contact-sheet-jobs/sheet-job/preview",
+                filename: "video-contact-sheet.jpg",
+            }),
+        };
+    });
+    const created = await createContactSheetJob("/media/video.mkv", "auto", "libplacebo", "auto");
+    assert.equal(requests[0].url, "/api/contact-sheet-jobs");
+    assert.equal(requests[0].options.body.get("subtitle_mode"), "auto");
+    assert.equal(requests[0].options.body.get("hdr_processor"), "libplacebo");
+    assert.equal(created.previewURL, "/api/contact-sheet-jobs/sheet-job/preview");
+    const fetched = await fetchContactSheetJob("sheet-job");
+    assert.equal(fetched.filename, "video-contact-sheet.jpg");
+    assert.equal(fetched.downloadURL, "/api/contact-sheet-jobs/sheet-job/download");
+});

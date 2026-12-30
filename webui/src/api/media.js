@@ -1,3 +1,5 @@
+import { contactSheetErrorMessage } from "../utils/contact-sheet-error.js";
+
 export async function fetchDirectory(prefix = "", signal) {
     const url = new URL("/api/path", window.location.origin);
     if (prefix !== "") {
@@ -172,6 +174,56 @@ export async function cancelTorrentJob(jobId) {
     return data;
 }
 
+export async function createContactSheetJob(path, subtitleMode, hdrProcessor, sizeMode) {
+    const response = await postForm("/api/contact-sheet-jobs", {
+        path,
+        count: 20,
+        cols: 4,
+        subtitle_mode: subtitleMode,
+        hdr_processor: hdrProcessor,
+        size_mode: sizeMode,
+    });
+    if (!response.ok) {
+        throw new Error(await contactSheetErrorMessage(response));
+    }
+    const data = normalizeContactSheetJobPayload(await safeReadJSON(response));
+    if (!data.ok || data.jobId === "") {
+        throw buildResponseError(data.error || "合图任务创建失败。", data, response.status);
+    }
+    return data;
+}
+
+export async function fetchContactSheetJob(jobId) {
+    const response = await fetch(`/api/contact-sheet-jobs/${encodeURIComponent(jobId)}`, {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-store" },
+    });
+    if (!response.ok) {
+        const error = new Error(await contactSheetErrorMessage(response));
+        error.status = response.status;
+        throw error;
+    }
+    const data = normalizeContactSheetJobPayload(await safeReadJSON(response));
+    // 任务存在即返回（含 failed/canceled 终态），由 waitForAsyncJob 统一处理。
+    if (data.jobId === "" || data.status === "") {
+        throw buildResponseError(data.error || "合图任务状态读取失败。", data, response.status);
+    }
+    return data;
+}
+
+export async function cancelContactSheetJob(jobId) {
+    const response = await fetch(`/api/contact-sheet-jobs/${encodeURIComponent(jobId)}`, {
+        method: "DELETE",
+        cache: "no-store",
+        headers: { "Cache-Control": "no-store" },
+    });
+    const data = normalizeContactSheetJobPayload(await safeReadJSON(response));
+    if (!response.ok || data.jobId === "") {
+        throw buildResponseError(data.error || "合图任务取消失败。", data, response.status);
+    }
+    return data;
+}
+
 export function startPreparedDownload(url, filename = "") {
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -323,6 +375,24 @@ function normalizeTorrentJobPayload(data = {}) {
         logs: typeof data.logs === "string" ? data.logs : "",
         logEntries: normalizeLogEntries(data.log_entries),
         progress: normalizeTaskProgress(data.progress),
+    };
+}
+
+function normalizeContactSheetJobPayload(data = {}) {
+    const jobId = typeof data.job_id === "string" ? data.job_id : "";
+    return {
+        ...data,
+        ok: data.ok === true,
+        jobId,
+        status: typeof data.status === "string" ? data.status : "",
+        downloadURL: typeof data.download_url === "string" ? data.download_url : "",
+        // 旧服务端无 preview_url 时退回 download 地址，<img> 仍可显示。
+        previewURL: typeof data.preview_url === "string" && data.preview_url !== "" ? data.preview_url : (typeof data.download_url === "string" ? data.download_url : ""),
+        filename: typeof data.filename === "string" ? data.filename : "",
+        error: typeof data.error === "string" ? data.error : "",
+        logs: "",
+        logEntries: [],
+        progress: null,
     };
 }
 

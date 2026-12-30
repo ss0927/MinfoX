@@ -1,13 +1,16 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import {
+    cancelContactSheetJob,
     cancelInfoJob,
     cancelScreenshotJob,
     cancelTorrentJob,
     clearScreenshotResult,
+    createContactSheetJob,
     createInfoJob,
     createScreenshotJob,
     createTorrentJob,
     downloadOriginalPNG,
+    fetchContactSheetJob,
     fetchInfoJob,
     fetchScreenshotJob,
     fetchTorrentJob,
@@ -37,6 +40,13 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const resultSourcePath = ref("");
     const resultPanelVisible = ref(false);
     const downloadChoiceOpen = ref(false);
+    const contactSheetBusy = ref(false);
+    const contactSheetPreviewURL = ref("");
+    const contactSheetDownloadURL = ref("");
+    const contactSheetFilename = ref("");
+    const contactSheetFinishedAt = ref(0);
+    const contactSheetPanelVisible = ref(false);
+    const showContactSheetPanel = computed(() => contactSheetPanelVisible.value && contactSheetPreviewURL.value !== "");
     const lastTaskRecords = ref({}); // kind -> 上次结果记录；按钮仅当源路径与当前选中视频匹配时显示
     // 上次结果保留 1 小时；now 每 30 秒刷新，过期按钮实时消失，不等刷新页面。
     const RESULT_TTL_MS = 60 * 60 * 1000;
@@ -311,7 +321,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
     const stopActiveTask = async () => {
         const task = activeTask.value || loadActiveTask();
-        if (!task || busy.value !== true) {
+        if (!task || (busy.value !== true && contactSheetBusy.value !== true)) {
             return;
         }
         if (stoppingAction.value === task.action) {
@@ -324,7 +334,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 ? await cancelInfoJob(task.jobId)
                 : task.jobType === "torrent"
                     ? await cancelTorrentJob(task.jobId)
-                    : await cancelScreenshotJob(task.jobId);
+                    : task.jobType === "contact-sheet"
+                        ? await cancelContactSheetJob(task.jobId)
+                        : await cancelScreenshotJob(task.jobId);
             if (isTerminalTaskStatus(job.status)) {
                 handleTerminalStopResponse(task, job);
                 return;
@@ -619,6 +631,90 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         }
     };
 
+    const applyContactSheetResult = (job, finishedAt = Date.now(), sourcePath = path.value.trim()) => {
+        contactSheetPreviewURL.value = job.previewURL || job.downloadURL || "";
+        contactSheetDownloadURL.value = job.downloadURL || job.previewURL || "";
+        contactSheetFilename.value = job.filename || "contact-sheet.jpg";
+        contactSheetFinishedAt.value = finishedAt;
+        contactSheetPanelVisible.value = contactSheetPreviewURL.value !== "";
+        const record = { kind: "contact-sheet", jobId: job.jobId, label: "合图", finishedAt, sourcePath };
+        sessionCompletedTaskJobIds.add(job.jobId);
+        saveLastTaskResult(record);
+        lastTaskResultCache["contact-sheet"] = { record, job };
+        lastTaskRecords.value = { ...lastTaskRecords.value, "contact-sheet": record };
+    };
+
+    const clearContactSheetPanel = () => {
+        contactSheetPanelVisible.value = false;
+        contactSheetPreviewURL.value = "";
+        contactSheetDownloadURL.value = "";
+        contactSheetFilename.value = "";
+        contactSheetFinishedAt.value = 0;
+        delete lastTaskResultCache["contact-sheet"];
+        const records = { ...lastTaskRecords.value };
+        delete records["contact-sheet"];
+        lastTaskRecords.value = records;
+        clearLastTaskResult("contact-sheet");
+    };
+
+    // 独立合图与截图共用同一套保留/恢复机制：activeTask 存 localStorage，
+    // 刷新/切走回来继续轮询；成功存 lastTaskResult，「查看上次合图」可重开预览。
+    const runContactSheetTask = async ({ jobId = "", sourcePath = "" } = {}) => {
+        const baseTask = {
+            jobType: "contact-sheet",
+            action: "contact-sheet",
+            panel: "contact-sheet",
+            jobId,
+            logLabel: "contact sheet",
+            sourcePath: sourcePath || path.value.trim(),
+            createdAt: Date.now(),
+        };
+        contactSheetBusy.value = true;
+        try {
+            let trackedTask = baseTask;
+            if (jobId === "") {
+                const job = await createContactSheetJob(path.value.trim(), screenshotSubtitleMode.value, screenshotHDRProcessor.value, screenshotSizeMode.value);
+                trackedTask = { ...baseTask, jobId: job.jobId };
+            }
+            persistActiveTask(trackedTask);
+            const result = await waitForAsyncJob(fetchContactSheetJob, trackedTask.jobId, trackedTask.logLabel);
+            clearPersistedActiveTask();
+            if (!result.previewURL && !result.downloadURL) {
+                throw buildAsyncJobError({ error: "合图任务已完成，但未返回图片地址。" });
+            }
+            applyContactSheetResult(result, Date.now(), trackedTask.sourcePath);
+            showNotice("合图已生成。", "success");
+        } catch (err) {
+            if (err?.terminal || err?.status === 404) {
+                clearPersistedActiveTask();
+            }
+            logTaskError(baseTask.logLabel, err);
+            if (err?.canceled) {
+                showNotice("合图任务已取消。");
+                return;
+            }
+            if (!err?.terminal && err?.status !== 404) {
+                showNotice("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
+                return;
+            }
+            showNotice(resolveTaskErrorMessage(err, "合图任务已失效，请重新生成。"));
+        } finally {
+            contactSheetBusy.value = false;
+            stoppingAction.value = "";
+        }
+    };
+
+    const downloadContactSheet = async () => {
+        if (contactSheetBusy.value || busy.value) {
+            return;
+        }
+        if (!hasInput.value) {
+            showNotice("请先选择媒体路径。");
+            return;
+        }
+        await runContactSheetTask();
+    };
+
     const runInfo = async (url, label, fields = {}, action = "") => {
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
@@ -862,7 +958,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                     ? await fetchInfoJob(record.jobId)
                     : kind === "torrent"
                         ? await fetchTorrentJob(record.jobId)
-                        : await fetchScreenshotJob(record.jobId);
+                        : kind === "contact-sheet"
+                            ? await fetchContactSheetJob(record.jobId)
+                            : await fetchScreenshotJob(record.jobId);
                 if (job.status !== "succeeded") {
                     continue;
                 }
@@ -892,6 +990,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         } else if (kind === "links") {
             activateImageLinksPanel(true);
             applyLinkResult("output-links", job.output || "", job, [], "");
+        } else if (kind === "contact-sheet") {
+            applyContactSheetResult(job, cached.record.finishedAt, cached.record.sourcePath);
         } else if (kind === "torrent" && typeof job.downloadURL === "string" && job.downloadURL.trim() !== "") {
             activateOutputPanel();
             startPreparedDownload(new URL(job.downloadURL, window.location.origin).toString());
@@ -901,7 +1001,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
     let resumingPersistedTask = false;
     const resumePersistedTask = async () => {
-        if (resumingPersistedTask || busy.value) {
+        if (resumingPersistedTask || busy.value || contactSheetBusy.value) {
             return;
         }
         const persistedTask = loadActiveTask();
@@ -939,6 +1039,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 return;
             case "make-torrent":
                 await runTorrentTask({ jobId: persistedTask.jobId });
+                return;
+            case "contact-sheet":
+                await runContactSheetTask({ jobId: persistedTask.jobId, sourcePath: persistedTask.sourcePath });
                 return;
             default:
                 clearPersistedActiveTask();
@@ -1123,6 +1226,14 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         clearScreenshotResultPanel,
         lastTaskHints,
         viewLastTaskResult,
+        contactSheetBusy,
+        contactSheetPreviewURL,
+        contactSheetDownloadURL,
+        contactSheetFilename,
+        contactSheetFinishedAt,
+        showContactSheetPanel,
+        downloadContactSheet,
+        clearContactSheetPanel,
         runInfo,
         downloadShots,
         outputShotLinks,
