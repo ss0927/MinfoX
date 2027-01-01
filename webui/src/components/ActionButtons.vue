@@ -1,10 +1,10 @@
 <template>
     <div class="actions">
-        <button class="action-btn" :disabled="props.busy || props.contactSheetBusy || !props.hasInput" @click="$emit('make-torrent')">
+        <button class="action-btn" :class="{ stoppable: isActive('make-torrent') }" :disabled="isDisabled('make-torrent')" @click="handleClick('make-torrent', 'make-torrent')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M8 6.5a4 4 0 0 1 8 0v2.2h-2V6.5a2 2 0 0 0-4 0v2.2H8V6.5Zm0 6.2h2v4.8a2 2 0 0 0 4 0v-4.8h2v4.8a4 4 0 0 1-8 0v-4.8Z" /><path d="M5.8 9h12.4v3.2H5.8V9Z" /></svg>
             </span>
-            <span>制作种子</span>
+            <span>{{ buildLabel("make-torrent", "制作种子") }}</span>
         </button>
         <button v-if="props.lastHints.torrent" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'torrent')">
             <span>查看上次种子 {{ formatTime(props.lastHints.torrent.finishedAt) }}</span>
@@ -36,20 +36,20 @@
         <button v-if="props.lastHints.screenshot" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'screenshot')">
             <span>查看上次截图 {{ formatTime(props.lastHints.screenshot.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isActive('output-links') }" :disabled="isDisabled('output-links')" @click="handleClick('output-links', 'output-links')">
+        <button class="action-btn" :class="{ stoppable: isLinkActive }" :disabled="isLinkDisabled" @click="handleLinkClick">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M9.2 7.3 7.8 5.9l-4.1 4.1a4 4 0 0 0 5.7 5.7l2.1-2.1-1.4-1.4L8 14.3a2 2 0 0 1-2.8-2.8l4-4.2Z" /><path d="m14.8 16.7 1.4 1.4 4.1-4.1a4 4 0 0 0-5.7-5.7l-2.1 2.1 1.4 1.4 2.1-2.1a2 2 0 0 1 2.8 2.8l-4 4.2Z" /><path d="m8.8 13.8 5-5 1.4 1.4-5 5-1.4-1.4Z" /></svg>
             </span>
-            <span>{{ buildLabel("output-links", "生成图床链接") }}</span>
+            <span>{{ isLinkActive ? (props.stoppingAction ? "停止中..." : "停止任务") : "生成图床链接" }}</span>
         </button>
         <button v-if="props.lastHints.links" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'links')">
             <span>查看上次图床链接 {{ formatTime(props.lastHints.links.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :disabled="props.busy || props.contactSheetBusy || !props.hasInput" @click="$emit('contact-sheet')">
+        <button class="action-btn" :class="{ stoppable: isActive('contact-sheet') }" :disabled="isDisabled('contact-sheet')" @click="handleClick('contact-sheet', 'contact-sheet')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" /></svg>
             </span>
-            <span>{{ props.contactSheetBusy ? "合图生成中..." : "生成合图" }}</span>
+            <span>{{ buildLabel("contact-sheet", "生成合图") }}</span>
         </button>
         <button v-if="props.lastHints['contact-sheet']" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'contact-sheet')">
             <span>查看上次合图 {{ formatTime(props.lastHints['contact-sheet'].finishedAt) }}</span>
@@ -58,6 +58,7 @@
 </template>
 
 <script setup>
+import { computed } from "vue";
 const props = defineProps({
     busy: { type: Boolean, required: true },
     contactSheetBusy: { type: Boolean, default: false },
@@ -70,6 +71,15 @@ const props = defineProps({
 const emit = defineEmits(["mediainfo", "bdinfo", "download-shots", "output-links", "make-torrent", "stop-active", "contact-sheet", "view-last"]);
 
 const isActive = (action) => props.busy && props.activeAction === action;
+const isLinkActive = computed(() => props.busy && ["output-links", "append-links", "rerender-jpg"].includes(props.activeAction));
+const isLinkDisabled = computed(() => (isLinkActive.value ? props.stoppingAction !== "" : props.busy || props.contactSheetBusy || !props.hasInput));
+const handleLinkClick = () => {
+    if (isLinkActive.value) {
+        emit("stop-active");
+        return;
+    }
+    emit("output-links");
+};
 
 const isDisabled = (action) => {
     if (isActive(action)) {
@@ -111,12 +121,15 @@ const buildLabel = (action, idleLabel) => {
 }
 
 .action-btn {
-    min-width: 148px;
+    min-width: min(148px, 100%);
+    max-width: 100%;
+    flex: 1 1 148px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    white-space: nowrap;
+    white-space: normal;
+    text-align: center;
     border: 1px solid rgba(47, 111, 109, 0.2);
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.92);

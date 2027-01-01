@@ -97,14 +97,15 @@
                             <button
                                 v-if="item.isLossy"
                                 class="ghost output-link-rerender"
+                                :class="{ stoppable: isRerenderActive }"
                                 type="button"
-                                :disabled="busy"
-                                @click.stop="$emit('rerender-jpg', item)"
+                                :disabled="rerenderDisabled"
+                                @click.stop="handleRerenderClick(item)"
                             >
                                 <svg viewBox="0 0 24 24" aria-hidden="true">
                                     <path d="M12 5a7 7 0 0 1 6.2 3.8l1.3-2.3 1.3.8-2.1 3.8a.75.75 0 0 1-1 .3l-3.9-1.8.6-1.4 2.3 1A5.5 5.5 0 1 0 17.1 14h1.6A7 7 0 1 1 12 5Z" />
                                 </svg>
-                                重拍 JPG
+                                {{ isRerenderActive ? (stoppingAction === "rerender-jpg" ? "停止中..." : "停止任务") : "重拍 JPG" }}
                             </button>
                             <button
                                 class="ghost output-link-delete"
@@ -171,6 +172,16 @@ const appendLabel = computed(() => {
     }
     return "停止任务";
 });
+
+const isRerenderActive = computed(() => props.busy && props.activeAction === "rerender-jpg");
+const rerenderDisabled = computed(() => (isRerenderActive.value ? props.stoppingAction === "rerender-jpg" : props.busy));
+const handleRerenderClick = (item) => {
+    if (isRerenderActive.value) {
+        emit("stop-active");
+        return;
+    }
+    emit("rerender-jpg", item);
+};
 
 const handleAppendClick = () => {
     if (isAppendActive.value) {
@@ -581,6 +592,9 @@ const markError = (id) => {
 }
 
 @media (max-width: 900px) {
+    .output-panel {
+        padding: 16px;
+    }
     .output-header {
         align-items: flex-start;
         flex-direction: column;

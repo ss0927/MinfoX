@@ -6,9 +6,6 @@ import "minfo/internal/httpapi/transport"
 
 // buildInfoTaskProgress 会根据任务类型、状态和日志推导信息类任务当前进度。
 func buildInfoTaskProgress(kind, status string, entries []transport.LogEntry) *transport.TaskProgress {
-	if kind == infoKindMediaInfo {
-		return nil
-	}
 	running := estimateInfoTaskRunningProgress(kind, entries)
 	switch status {
 	case infoJobStatusSucceeded:

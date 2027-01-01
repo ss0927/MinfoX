@@ -115,7 +115,8 @@ func (j *screenshotJob) resultSnapshotFields() ([]transport.ResultFileItem, int6
 		items = append(items, transport.ResultFileItem{
 			Filename:    name,
 			Size:        size,
-			PreviewURL:  fmt.Sprintf("/api/screenshot-jobs/%s/result/%d", j.id, i),
+			PreviewURL:  fmt.Sprintf("/api/screenshot-jobs/%s/result/%d?preview=1", j.id, i),
+			FullURL:     fmt.Sprintf("/api/screenshot-jobs/%s/result/%d", j.id, i),
 			DownloadURL: fmt.Sprintf("/api/screenshot-jobs/%s/result/%d?download=1", j.id, i),
 		})
 	}
@@ -180,10 +181,18 @@ func serveScreenshotResultFile(w http.ResponseWriter, r *http.Request, job *scre
 		return
 	}
 	name := files[index]
+	servePath := filepath.Join(dir, name)
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", urlPathEscape(name)))
+	} else if r.URL.Query().Get("preview") == "1" {
+		// 页面内预览用缩小版，原图（4K 单张/合图）手机解码慢；点击看原图走无参数地址。
+		if previewPath := ensurePreviewImage(servePath); previewPath != "" {
+			servePath = previewPath
+			w.Header().Set("Content-Type", "image/jpeg")
+		}
+		w.Header().Set("Cache-Control", "private, max-age=3600")
 	}
-	http.ServeFile(w, r, filepath.Join(dir, name))
+	http.ServeFile(w, r, servePath)
 }
 
 func serveScreenshotResultZip(w http.ResponseWriter, r *http.Request, job *screenshotJob) {

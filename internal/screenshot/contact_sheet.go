@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"minfo/internal/media"
@@ -118,31 +120,32 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 		}
 		timestamps = append(timestamps, screenshottimestamps.SecToHMS(pos))
 	}
+	// 场景检测选帧（与普通截图一致，MINFO_SCENE_SELECT=0 关闭）：合图每格
+	// 优先取场景切换后的代表帧并跳过黑场；失败保留均匀时间点。
+	if screenshottimestamps.SceneSelectEnabled() {
+		if sceneTimestamps, err := screenshottimestamps.SceneTimestampsForSource(ctx, sourcePath, options.Count); err == nil && len(sceneTimestamps) > 0 {
+			timestamps = sceneTimestamps
+			if onLog != nil {
+				onLog("[合图] 已按场景检测选帧（跳过黑场/转场）。")
+			}
+		} else if onLog != nil {
+			onLog("[合图] 场景检测选帧不可用，使用均匀时间点。")
+		}
+	}
 
 	// 用自带截图引擎截帧：HDR/DV 色调映射、字幕、SAR 处理与正常截图一致。
 	// 合图固定 JPG，避免 PNG 体积过大。
 	// 合图进度以统一 [进度] 合图 x/20 格式输出，供任务进度条计入合图阶段；
 	// 引擎自身日志仍加 [合图] 前缀，避免与主截图进度混淆。
 	if onLog != nil {
-		onLog(taskprogress.FormatStep(taskprogress.StageContact, 0, options.Count, "正在截取合图帧。"))
+		onLog(taskprogress.FormatStep(taskprogress.StageContact, 0, options.Count, fmt.Sprintf("正在截取第 1/%d 张合图帧。", options.Count)))
 	}
-	engineLog := onLog
-	if onLog != nil {
-		engineLog = func(line string) {
-			onLog("[合图] " + line)
-			if event, ok := taskprogress.ParseLogLine(line); ok && event.Kind == taskprogress.KindStep && event.Stage == taskprogress.StageCaptureDone {
-				onLog(taskprogress.FormatStep(taskprogress.StageContact, event.Current, options.Count, "正在截取合图帧。"))
-			}
-		}
-	}
-	engineResult, err := runEngineScreenshotsAtTimestamps(
-		ctx, sourcePath, framesDir, VariantPNG, options.SubtitleMode, options.HDRProcessor, options.SizeMode, timestamps, false, true, engineLog,
-	)
+	// 中间帧用 JPG（q=1）：4K PNG 编码/解码是合图主要开销之一，最终拼图本就是 JPG。
+	// 2 路并行截帧（独立引擎/子目录）：串行逐张 seek+解码+色调映射是最大瓶颈。
+	frames, err := captureContactFrames(ctx, sourcePath, framesDir, options, timestamps, onLog)
 	if err != nil {
 		return "", 0, fmt.Errorf("引擎截帧失败: %w", err)
 	}
-	frames := engineResult.Files
-	sort.Strings(frames)
 	if len(frames) == 0 {
 		return "", 0, fmt.Errorf("引擎未生成任何帧")
 	}
@@ -150,23 +153,17 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 		onLog(fmt.Sprintf("[合图] 实际截取 %d 帧（少于 %d 帧），按 %d 格拼接", len(frames), options.Count, len(frames)))
 	}
 
+	if onLog != nil {
+		onLog(taskprogress.FormatStep(taskprogress.StageContact, options.Count, options.Count, "正在缩放合图帧，准备拼接。"))
+	}
 	// 统一缩放并重命名为序号，供 tile 滤镜按序拼接。
 	seqDir, err := os.MkdirTemp(outputDir, "contact-seq-*")
 	if err != nil {
 		return "", 0, err
 	}
 	defer os.RemoveAll(seqDir)
-	for i, frame := range frames {
-		out := filepath.Join(seqDir, fmt.Sprintf("%02d.png", i+1))
-		args := []string{
-			"-hide_banner", "-loglevel", "error", "-y",
-			"-i", frame,
-			"-vf", fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", options.ThumbWidth),
-			out,
-		}
-		if outBytes, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
-			return "", 0, fmt.Errorf("第 %d 帧缩放失败: %s", i+1, strings.TrimSpace(string(outBytes)))
-		}
+	if err := scaleContactFrames(ctx, frames, seqDir, options.ThumbWidth); err != nil {
+		return "", 0, err
 	}
 
 	if onLog != nil {
@@ -178,7 +175,7 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 	tileArgs := []string{
 		"-hide_banner", "-loglevel", "error", "-y",
 		"-framerate", "1",
-		"-i", filepath.Join(seqDir, "%02d.png"),
+		"-i", filepath.Join(seqDir, "%02d.jpg"),
 		"-vf", fmt.Sprintf("tile=%dx%d:padding=4:margin=4,format=yuvj444p", options.Cols, rows),
 		"-frames:v", "1",
 		"-pix_fmt", "yuvj444p",
@@ -194,6 +191,143 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 		onLog("[合图] 合图压缩失败，保留原图: " + err.Error())
 	}
 	return sheetPath, len(frames), nil
+}
+
+// captureContactFrames 把时间点轮流分给 2 个独立引擎并行截帧
+// （MINFO_CONTACT_WORKERS 可调 1-4，默认 2；少于 8 张时单路）。
+// 每路独立子目录与运行器状态，日志加锁串行输出，进度按全局完成数计。
+func captureContactFrames(ctx context.Context, sourcePath, framesDir string, options ContactSheetOptions, timestamps []string, onLog LogHandler) ([]string, error) {
+	workers := 2
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("MINFO_CONTACT_WORKERS"))); err == nil {
+		workers = v
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 4 {
+		workers = 4
+	}
+	if len(timestamps) < 8 {
+		workers = 1
+	}
+	if workers > len(timestamps) {
+		workers = len(timestamps)
+	}
+	if workers <= 0 {
+		return nil, fmt.Errorf("无合图时间点")
+	}
+	chunks := make([][]string, workers)
+	for i, ts := range timestamps {
+		chunks[i%workers] = append(chunks[i%workers], ts)
+	}
+	var logMu sync.Mutex
+	var completed atomic.Int64
+	safeLog := func(line string) {
+		if onLog == nil {
+			return
+		}
+		logMu.Lock()
+		defer logMu.Unlock()
+		onLog(line)
+	}
+	results := make([][]string, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			dir := filepath.Join(framesDir, fmt.Sprintf("worker-%d", w))
+			engineLog := func(line string) {
+				safeLog("[合图] " + line)
+				event, ok := taskprogress.ParseLogLine(line)
+				if !ok || event.Kind != taskprogress.KindStep {
+					return
+				}
+				switch event.Stage {
+				case taskprogress.StageCaptureStart:
+					done := int(completed.Load())
+					safeLog(taskprogress.FormatStep(taskprogress.StageContact, done, options.Count,
+						fmt.Sprintf("已截取 %d/%d 张，正在截取合图帧。", done, options.Count)))
+				case taskprogress.StageCaptureDone:
+					done := int(completed.Add(1))
+					if done < options.Count {
+						safeLog(taskprogress.FormatStep(taskprogress.StageContact, done, options.Count,
+							fmt.Sprintf("已截取 %d/%d 张，正在截取合图帧。", done, options.Count)))
+					} else {
+						safeLog(taskprogress.FormatStep(taskprogress.StageContact, done, options.Count, "合图帧已截完，正在拼接合图。"))
+					}
+				}
+			}
+			res, err := runEngineScreenshotsAtTimestamps(ctx, sourcePath, dir, VariantJPG,
+				options.SubtitleMode, options.HDRProcessor, options.SizeMode, chunks[w], false, true, engineLog)
+			results[w] = res.Files
+			errs[w] = err
+		}(w)
+	}
+	wg.Wait()
+	var frames []string
+	for w := range results {
+		frames = append(frames, results[w]...)
+		if errs[w] != nil && len(results[w]) == 0 {
+			// 单路全失败才报错；部分帧成功时按实际帧数拼接（与旧行为一致）。
+			if len(frames) == 0 {
+				return nil, errs[w]
+			}
+		}
+	}
+	// 按文件名（时间戳）排序，并行子目录不影响拼图顺序。
+	sort.Slice(frames, func(i, j int) bool { return filepath.Base(frames[i]) < filepath.Base(frames[j]) })
+	return frames, nil
+}
+
+// scaleContactFrames 并行（4 路）把中间帧缩放为序号 JPG，供 tile 按序拼接。
+// 序号输出与帧顺序一一对应，并行不影响拼图顺序；任一帧失败返回该帧错误。
+func scaleContactFrames(ctx context.Context, frames []string, seqDir string, thumbWidth int) error {
+	workers := 4
+	if len(frames) < workers {
+		workers = len(frames)
+	}
+	if workers <= 0 {
+		return nil
+	}
+	type job struct {
+		index int
+		frame string
+	}
+	jobs := make(chan job)
+	errs := make([]error, len(frames))
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				out := filepath.Join(seqDir, fmt.Sprintf("%02d.jpg", j.index+1))
+				args := []string{
+					"-hide_banner", "-loglevel", "error", "-y",
+					"-i", j.frame,
+					"-vf", fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", thumbWidth),
+					"-q:v", "2",
+					out,
+				}
+				if outBytes, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+					errs[j.index] = fmt.Errorf("第 %d 帧缩放失败: %s", j.index+1, strings.TrimSpace(string(outBytes)))
+				}
+			}
+		}()
+	}
+	for i, frame := range frames {
+		jobs <- job{i, frame}
+	}
+	close(jobs)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const contactSheetMaxBytes = 9 * 1024 * 1024

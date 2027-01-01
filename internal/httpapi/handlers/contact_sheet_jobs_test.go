@@ -107,3 +107,26 @@ func TestContactSheetJobAsyncLifecycle(t *testing.T) {
 		t.Fatalf("preview disposition = %q", cd)
 	}
 }
+
+func TestContactSheetJobRequestCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &contactSheetJob{id: "x", status: "pending", logger: newInfoLogger(), cancel: cancel}
+	job.requestCancel()
+	if job.snapshot().Status != "canceling" {
+		t.Fatalf("status = %q, want canceling", job.snapshot().Status)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("context not canceled")
+	}
+	// 取消后即使生成返回成功，也不能翻成 succeeded。
+	job.finish("succeeded", "/tmp/x.jpg", "")
+	if job.snapshot().Status != "canceled" {
+		t.Fatalf("status = %q, want canceled", job.snapshot().Status)
+	}
+	// 终态不回退。
+	job.requestCancel()
+	job.finish("failed", "", "x")
+	if job.snapshot().Status != "canceled" {
+		t.Fatalf("terminal status changed to %q", job.snapshot().Status)
+	}
+}

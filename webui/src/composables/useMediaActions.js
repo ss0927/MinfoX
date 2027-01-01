@@ -43,6 +43,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const downloadChoiceOpen = ref(false);
     const contactSheetBusy = ref(false);
     const contactSheetPreviewURL = ref("");
+    const contactSheetFullURL = ref("");
     const contactSheetDownloadURL = ref("");
     const contactSheetFilename = ref("");
     const contactSheetFileSize = ref(0);
@@ -84,7 +85,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const copyOutputLabel = computed(() => copyOutputStatus.value || "复制输出");
     const copyLinksLabel = computed(() => copyLinksStatus.value || "复制链接");
     const copyBBCodeLabel = computed(() => copyBBCodeStatus.value || "复制 BBCode");
-    const showOutputPanel = computed(() => activePanel.value === "output" && (busy.value || statusMessage.value !== "" || outputText.value !== ""));
+    const showOutputPanel = computed(() => activePanel.value === "output" && (busy.value || contactSheetBusy.value || statusMessage.value !== "" || outputText.value !== ""));
     const showImageLinksPanel = computed(() => activePanel.value === "links" && (busy.value || linkStatusText.value !== "" || linkItems.value.length > 0));
 
     const setBusy = (isBusy, label = "", action = "") => {
@@ -121,6 +122,18 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         taskProgress.value = null;
     };
 
+    const anyTaskBusy = () => busy.value || contactSheetBusy.value;
+
+    // 失败/取消/断连都把原因常驻在面板里，只弹 toast 手机上容易错过。
+    const showOutputTaskMessage = (message) => {
+        activePanel.value = "output";
+        setOutputText(message);
+    };
+    const showLinkTaskMessage = (message) => {
+        activePanel.value = "links";
+        setLinkStatusText(message);
+    };
+
     const hidePanels = () => {
         activePanel.value = "";
         clearTaskProgress();
@@ -152,7 +165,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             noticeText.value = "";
             noticeType.value = "error";
             noticeTimer = null;
-        }, 2400);
+        }, type === "success" ? 2400 : 6000);
     };
 
     const persistActiveTask = (task) => {
@@ -205,7 +218,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     // 只有 404 过期或 failed/canceled 终态才放弃并清 activeTask。
     const waitForAsyncJob = (fetchJob, jobId, label, onProgress) =>
         pollAsyncJob(fetchJob, jobId, {
-            onProgress,
+            onProgress: (job) => {
+                onProgress(job);
+            },
             onLogEntries: (entries) => logConsoleLogs(label, "", entries),
             buildTerminalError: (job) =>
                 job.status === "failed" || job.status === "canceled"
@@ -218,7 +233,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         });
 
     watch(path, (nextValue, previousValue) => {
-        if (normalizeTargetPath(nextValue) === normalizeTargetPath(previousValue)) {
+        if (normalizeTargetPath(nextValue) === normalizeTargetPath(previousValue) || anyTaskBusy()) {
             return;
         }
         clearOutputState();
@@ -229,7 +244,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const applyInfoProgress = (label, action, status, progress = null) => {
         const message = buildInfoProgressMessage(label, status);
         setBusy(true, message, action);
-        if (action === "mediainfo" || isTerminalTaskStatus(status)) {
+        if (isTerminalTaskStatus(status)) {
             clearTaskProgress();
             return;
         }
@@ -267,6 +282,17 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         setTaskProgress(resolveTaskProgress(progress, buildTorrentFallbackProgress(status)));
     };
 
+    // 独立合图与下载截图一致：在下方输出面板显示进度条+状态+ETA（TaskProgressBar 共用）。
+    const applyContactSheetProgress = (status, progress = null) => {
+        activePanel.value = "output";
+        setBusy(true, buildContactSheetProgressMessage(status), "contact-sheet");
+        if (isTerminalTaskStatus(status)) {
+            clearTaskProgress();
+            return;
+        }
+        setTaskProgress(resolveTaskProgress(progress, buildContactSheetFallbackProgress(status)));
+    };
+
     const stopActiveTask = async () => {
         const task = activeTask.value || loadActiveTask();
         if (!task || (busy.value !== true && contactSheetBusy.value !== true)) {
@@ -285,10 +311,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                     : task.jobType === "contact-sheet"
                         ? await cancelContactSheetJob(task.jobId)
                         : await cancelScreenshotJob(task.jobId);
-            if (isTerminalTaskStatus(job.status)) {
-                handleTerminalStopResponse(task, job);
-                return;
-            }
+            // 终态交给轮询循环统一处理（成功结果/下载/取消提示），
+            // 这里提前清 activeTask 会把刚成功的结果弄丢。
             applyPersistedTaskProgress(task, job.status, job.progress);
         } catch (err) {
             stoppingAction.value = "";
@@ -343,11 +367,11 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             if (!shouldClearActiveTask(err)) {
+                showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
-            clearOutputState();
-            hidePanels();
+            showOutputTaskMessage(resolveTaskErrorMessage(err, `${label} 任务已失效，请重新发起。`));
             showNotice(resolveTaskErrorMessage(err, `${label} 任务已失效，请重新发起。`));
         } finally {
             clearTaskProgress();
@@ -411,11 +435,11 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             if (!shouldClearActiveTask(err)) {
+                showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
-            clearOutputState();
-            hidePanels();
+            showOutputTaskMessage(resolveTaskErrorMessage(err, "截图任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "截图任务已失效，请重新发起。"));
         } finally {
             clearTaskProgress();
@@ -491,17 +515,18 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             if (isAppend || isReplace) {
-                setLinkStatusText(previousStatusText);
-                showNotice(resolveTaskErrorMessage(err, isReplace ? "JPG 重拍任务已失效，请重新发起。" : "附加图床任务已失效，请重新发起。"));
+                const message = resolveTaskErrorMessage(err, isReplace ? "JPG 重拍任务已失效，请重新发起。" : "附加图床任务已失效，请重新发起。");
+                showLinkTaskMessage(linkItems.value.length > 0 ? `${message}（已有 ${linkItems.value.length} 条链接保留）` : message);
+                showNotice(message);
                 return;
             }
 
             if (!shouldClearActiveTask(err)) {
+                showLinkTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
-            clearLinkState();
-            hidePanels();
+            showLinkTaskMessage(resolveTaskErrorMessage(err, "图床任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "图床任务已失效，请重新发起。"));
         } finally {
             clearTaskProgress();
@@ -567,11 +592,11 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             if (!shouldClearActiveTask(err)) {
+                showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 return false;
             }
-            clearOutputState();
-            hidePanels();
+            showOutputTaskMessage(resolveTaskErrorMessage(err, "制种任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "制种任务已失效，请重新发起。"));
             return false;
         } finally {
@@ -582,6 +607,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
     const applyContactSheetResult = (job, finishedAt = Date.now(), sourcePath = path.value.trim()) => {
         contactSheetPreviewURL.value = job.previewURL || job.downloadURL || "";
+        contactSheetFullURL.value = job.fullURL || contactSheetPreviewURL.value;
         contactSheetDownloadURL.value = job.downloadURL || job.previewURL || "";
         contactSheetFilename.value = job.filename || "contact-sheet.jpg";
         contactSheetFileSize.value = Number.isFinite(job.fileSize) && job.fileSize > 0 ? job.fileSize : 0;
@@ -595,8 +621,10 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearContactSheetPanel = () => {
+        if (anyTaskBusy()) return;
         contactSheetPanelVisible.value = false;
         contactSheetPreviewURL.value = "";
+        contactSheetFullURL.value = "";
         contactSheetDownloadURL.value = "";
         contactSheetFilename.value = "";
         contactSheetFileSize.value = 0;
@@ -622,18 +650,24 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         };
         contactSheetBusy.value = true;
         try {
+            activateOutputPanel();
+            applyContactSheetProgress("pending");
             let trackedTask = baseTask;
             if (jobId === "") {
                 const job = await createContactSheetJob(path.value.trim(), screenshotSubtitleMode.value, screenshotHDRProcessor.value, screenshotSizeMode.value);
+                applyContactSheetProgress(job.status, job.progress);
                 trackedTask = { ...baseTask, jobId: job.jobId };
             }
             persistActiveTask(trackedTask);
-            const result = await waitForAsyncJob(fetchContactSheetJob, trackedTask.jobId, trackedTask.logLabel);
+            const result = await waitForAsyncJob(fetchContactSheetJob, trackedTask.jobId, trackedTask.logLabel, (job) => {
+                applyContactSheetProgress(job.status, job.progress);
+            });
             clearPersistedActiveTask();
             if (!result.previewURL && !result.downloadURL) {
                 throw buildAsyncJobError({ error: "合图任务已完成，但未返回图片地址。" });
             }
             applyContactSheetResult(result, Date.now(), trackedTask.sourcePath);
+            setOutputText("合图已生成。");
             showNotice("合图已生成。", "success");
         } catch (err) {
             if (shouldClearActiveTask(err)) {
@@ -641,17 +675,21 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
             logTaskError(baseTask.logLabel, err);
             if (err?.canceled) {
+                showOutputTaskMessage("合图任务已取消。");
                 showNotice("合图任务已取消。");
                 return;
             }
             if (!shouldClearActiveTask(err)) {
+                showOutputTaskMessage("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
                 return;
             }
+            showOutputTaskMessage(resolveTaskErrorMessage(err, "合图任务已失效，请重新生成。"));
             showNotice(resolveTaskErrorMessage(err, "合图任务已失效，请重新生成。"));
         } finally {
             contactSheetBusy.value = false;
-            stoppingAction.value = "";
+            clearTaskProgress();
+            setBusy(false);
         }
     };
 
@@ -667,6 +705,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const runInfo = async (url, label, fields = {}, action = "") => {
+        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
@@ -708,6 +747,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const downloadShots = async () => {
+        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
@@ -740,6 +780,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const outputShotLinks = async () => {
+        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
@@ -748,6 +789,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const makeTorrent = async (options = {}) => {
+        if (anyTaskBusy()) return false;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return false;
@@ -756,6 +798,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const appendShotLinks = async () => {
+        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
@@ -764,7 +807,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const rerenderLossyLinkAsJPG = async (item) => {
-        if (busy.value) {
+        if (anyTaskBusy()) {
             return;
         }
         if (!hasInput.value) {
@@ -791,7 +834,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const downloadLosslessOriginal = async (item) => {
-        if (busy.value || downloadingOriginalIds.value.includes(item?.id)) {
+        if (anyTaskBusy() || downloadingOriginalIds.value.includes(item?.id)) {
             return;
         }
         if (!item?.isLossy || !item.originalDownloadURL) {
@@ -825,6 +868,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearScreenshotResultPanel = () => {
+        if (anyTaskBusy()) return;
         if (resultJobId.value !== "") {
             void clearScreenshotResult(resultJobId.value);
         }
@@ -892,7 +936,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const restoreLastTaskResult = async () => {
-        if (busy.value) {
+        if (anyTaskBusy()) {
             return;
         }
         const saved = loadLastTaskResults();
@@ -928,6 +972,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const viewLastTaskResult = (kind) => {
+        if (anyTaskBusy()) return;
         if (kind === "screenshot") {
             viewRetainedResult();
             return;
@@ -1002,7 +1047,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearOutputText = () => {
-        if (busy.value) {
+        if (anyTaskBusy()) {
             return;
         }
         clearOutputState();
@@ -1012,7 +1057,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearLinkItems = () => {
-        if (busy.value) {
+        if (anyTaskBusy()) {
             return;
         }
         clearLinkState();
@@ -1110,7 +1155,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const removeLink = (id) => {
-        if (busy.value) {
+        if (anyTaskBusy()) {
             return;
         }
 
@@ -1186,6 +1231,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         viewLastTaskResult,
         contactSheetBusy,
         contactSheetPreviewURL,
+        contactSheetFullURL,
         contactSheetDownloadURL,
         contactSheetFilename,
         contactSheetFileSize,
@@ -1231,26 +1277,13 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             case "make-torrent":
                 applyTorrentProgress(status, progress);
                 return;
+            case "contact-sheet":
+                applyContactSheetProgress(status, progress);
+                return;
             default:
         }
     }
 
-    function handleTerminalStopResponse(task, job) {
-        clearPersistedActiveTask();
-        clearTaskProgress();
-        stoppingAction.value = "";
-
-        if (task.jobType === "info" && job.status === "succeeded") {
-            activateOutputPanel();
-            setOutputText(job.output || "没有输出。");
-        } else if (job.status === "canceled") {
-            showNotice("任务已取消。");
-        } else if (job.status === "failed") {
-            showNotice(resolveTaskErrorMessage(buildAsyncJobError(job), "任务已失效，请重新发起。"));
-        }
-
-        setBusy(false);
-    }
 
     function applyRunningLinkItems(action, baseItems, result = {}) {
         if (isTerminalTaskStatus(result?.status)) {
@@ -1622,6 +1655,27 @@ function buildDownloadFallbackProgress(status) {
 
 function buildLinkFallbackProgress(status) {
     return buildScreenshotFallbackTaskProgress(status, "上传图床", "正在生成截图并上传图床。");
+}
+
+function buildContactSheetProgressMessage(status) {
+    switch (status) {
+        case "succeeded":
+            return "合图已生成。";
+        case "failed":
+            return "合图生成失败。";
+        case "canceled":
+            return "合图任务已取消。";
+        case "canceling":
+            return "合图任务取消中...";
+        case "pending":
+            return "合图任务已提交，等待执行...";
+        default:
+            return "正在生成合图...";
+    }
+}
+
+function buildContactSheetFallbackProgress(status) {
+    return buildScreenshotFallbackTaskProgress(status, "生成合图", "正在生成合图。");
 }
 
 function buildTorrentFallbackProgress(status) {

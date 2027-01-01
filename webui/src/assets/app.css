@@ -45,19 +45,35 @@
   background-clip: padding-box;
 }
 
+html, body, #app {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   font-family: var(--font-body);
   color: var(--ink);
   background:
-    radial-gradient(circle at 12% 12%, rgba(47, 111, 109, 0.14), transparent 35%),
-    radial-gradient(circle at 88% 8%, rgba(195, 101, 47, 0.12), transparent 40%),
-    linear-gradient(120deg, #f1ece1 0%, #e6edf8 100%);
+    radial-gradient(circle at 12% 12%, rgba(255, 255, 255, 0.55), transparent 35%),
+    radial-gradient(circle at 88% 8%, rgba(245, 200, 190, 0.35), transparent 40%),
+    linear-gradient(135deg, #dfe9f5 0%, #f5e6df 100%);
+  background-attachment: fixed;
+}
+
+img, video, pre, table {
+  max-width: 100%;
+}
+
+pre {
+  overflow-x: auto;
 }
 
 .field {
   display: grid;
+  min-width: 0;
   gap: 10px;
   margin-bottom: 18px;
 }

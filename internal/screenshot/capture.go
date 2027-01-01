@@ -32,7 +32,8 @@ func (r *screenshotRunner) captureScreenshot(aligned float64, path string) error
 		r.processPNG(path)
 		return nil
 	}
-	if info.Size() <= oversizeBytes {
+	// 合图中间帧（skipPNGCompression）最终拼成 JPG，不做超大重拍，避免二次渲染。
+	if info.Size() <= oversizeBytes || r.skipPNGCompression {
 		return nil
 	}
 

@@ -15,8 +15,11 @@ func TestBuildInfoTaskProgressForMediaInfoRunning(t *testing.T) {
 		{Message: "[mediainfo] 尝试 2/3: /media/demo/STREAM/00002.m2ts"},
 	})
 
-	if progress != nil {
-		t.Fatalf("progress = %#v, want nil for mediainfo", progress)
+	if progress == nil {
+		t.Fatal("progress is nil, want mediainfo progress like other tasks")
+	}
+	if progress.Stage != "分析媒体信息" || progress.Current != 2 || progress.Total != 3 {
+		t.Fatalf("progress = %#v, want 分析媒体信息 2/3", progress)
 	}
 }
 

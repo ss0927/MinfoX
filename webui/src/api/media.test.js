@@ -112,8 +112,12 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
                 status: "succeeded",
                 download_url: "/api/contact-sheet-jobs/sheet-job/download",
                 preview_url: "/api/contact-sheet-jobs/sheet-job/preview",
+                full_url: "/api/contact-sheet-jobs/sheet-job/preview?full=1",
                 filename: "video-contact-sheet.jpg",
                 file_size: 3066164,
+                logs: "开始生成合图。",
+                log_entries: [{ timestamp: "2027-01-01T00:00:00Z", message: "开始生成合图。" }],
+                progress: { percent: 47.5, stage: "生成合图", detail: "正在截取合图帧。", current: 10, total: 20 },
             }),
         };
     });
@@ -122,10 +126,14 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
     assert.equal(requests[0].options.body.get("subtitle_mode"), "auto");
     assert.equal(requests[0].options.body.get("hdr_processor"), "libplacebo");
     assert.equal(created.previewURL, "/api/contact-sheet-jobs/sheet-job/preview");
+    assert.equal(created.fullURL, "/api/contact-sheet-jobs/sheet-job/preview?full=1");
     const fetched = await fetchContactSheetJob("sheet-job");
     assert.equal(fetched.filename, "video-contact-sheet.jpg");
     assert.equal(fetched.fileSize, 3066164);
     assert.equal(fetched.downloadURL, "/api/contact-sheet-jobs/sheet-job/download");
+    assert.equal(fetched.progress.percent, 47.5);
+    assert.equal(fetched.progress.current, 10);
+    assert.equal(fetched.logEntries.length, 1);
 });
 
 test("custom image host config is sent with links job, pixhost by default", async (t) => {

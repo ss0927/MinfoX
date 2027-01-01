@@ -4,7 +4,7 @@
             <h2>截图</h2>
             <div class="output-actions">
                 <a v-if="zipUrl" class="ghost output-toolbar-btn result-download-all" :href="zipUrl">下载全部 ZIP</a>
-                <button class="ghost output-toolbar-btn output-toolbar-btn-danger" type="button" @click="$emit('clear')">清空</button>
+                <button class="ghost output-toolbar-btn output-toolbar-btn-danger" type="button" :disabled="busy" @click="$emit('clear')">清空</button>
             </div>
         </div>
         <div class="output-body">
@@ -13,8 +13,8 @@
             <div v-else-if="items.length > 0" class="output-links">
                 <div class="output-link-list">
                     <article v-for="item in items" :key="item.previewUrl" class="output-link-item">
-                        <a class="output-link-preview" :href="item.previewUrl" target="_blank" rel="noreferrer noopener">
-                            <img :src="item.previewUrl" :alt="item.filename" loading="lazy" />
+                        <a class="output-link-preview" :href="item.fullUrl || item.previewUrl" target="_blank" rel="noreferrer noopener">
+                            <img :src="item.previewUrl" :alt="item.filename" loading="lazy" decoding="async" />
                         </a>
                         <div class="output-link-details">
                             <p class="output-link-filename" :title="item.filename">{{ item.filename }}</p>
@@ -33,6 +33,7 @@
 <script setup>
 import { formatFileSize } from "../utils/path-browser";
 defineProps({
+    busy: { type: Boolean, default: false },
     items: { type: Array, default: () => [] },
     zipUrl: { type: String, default: "" },
     finishedLabel: { type: String, default: "" },

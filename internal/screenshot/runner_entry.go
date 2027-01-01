@@ -80,13 +80,25 @@ func resolveScreenshotSources(ctx context.Context, inputPath string, onLog LogHa
 
 // generateScreenshotTimestamps 会在入口阶段输出统一进度，并生成本轮随机截图时间点。
 func generateScreenshotTimestamps(ctx context.Context, sourcePath string, count int, onLog LogHandler) ([]string, error) {
-	detail := "正在估算影片时长并生成随机截图时间点。"
+	detail := "正在估算影片时长并生成截图时间点。"
 	screenshotprogress.EmitStepLog(onLog, "启动", 3, 3, detail)
 	stopHeartbeat := screenshotprogress.StartHeartbeat(ctx, func(elapsed time.Duration) {
 		screenshotprogress.EmitPercentLog(onLog, "启动", screenshotprogress.SubtitleHeartbeatStepPercent(elapsed), screenshotprogress.SubtitleHeartbeatDetail(detail, elapsed))
 	})
+	defer stopHeartbeat()
+	// 场景检测选帧（默认启用，MINFO_SCENE_SELECT=0 关闭）：降分辨率扫描
+	// 场景切换点按段挑选并跳过黑场；失败自动回退随机时间点。
+	if screenshottimestamps.SceneSelectEnabled() {
+		if timestamps, err := screenshottimestamps.SceneTimestampsForSource(ctx, sourcePath, normalizeScreenshotCount(count)); err == nil && len(timestamps) > 0 {
+			if onLog != nil {
+				onLog("[信息] 已按场景检测选帧（跳过黑场/转场）。")
+			}
+			return timestamps, nil
+		} else if onLog != nil {
+			onLog("[信息] 场景检测选帧不可用，回退随机时间点。")
+		}
+	}
 	timestamps, err := screenshottimestamps.RandomTimestampsForSource(ctx, sourcePath, normalizeScreenshotCount(count))
-	stopHeartbeat()
 	if err != nil {
 		return nil, err
 	}

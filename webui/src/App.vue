@@ -192,6 +192,7 @@
             :open="torrentDialogOpen"
             :busy="busy"
             :task-progress="taskProgress"
+            :stopping="stoppingAction === 'make-torrent'"
             :target-path="path"
             :initial-options="torrentOptions"
             @close="torrentDialogOpen = false"
@@ -201,7 +202,7 @@
 
         <OutputPanel
             v-if="showOutputPanel"
-            :busy="busy"
+            :busy="busy || contactSheetBusy"
             :copy-output-label="copyOutputLabel"
             :output-text="outputText"
             :status-message="statusMessage"
@@ -224,6 +225,7 @@
 
         <ResultPreviewPanel
             v-if="showResultPanel"
+            :busy="busy"
             :items="resultItems"
             :zip-url="resultZipURL"
             :finished-label="resultFinishedLabel"
@@ -233,7 +235,9 @@
 
         <ContactSheetPanel
             v-if="showContactSheetPanel"
+            :busy="busy"
             :preview-url="contactSheetPreviewURL"
+            :full-url="contactSheetFullURL"
             :download-url="contactSheetDownloadURL"
             :filename="contactSheetFilename"
             :file-size="contactSheetFileSize"
@@ -405,6 +409,7 @@ const {
     viewLastTaskResult,
     contactSheetBusy,
     contactSheetPreviewURL,
+    contactSheetFullURL,
     contactSheetDownloadURL,
     contactSheetFilename,
     contactSheetFileSize,
@@ -487,10 +492,12 @@ watch(
 }
 
 .shell {
+    width: 100%;
     max-width: 1100px;
     margin: 0 auto;
     padding: 14px 32px 56px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
 }
 
@@ -753,7 +760,13 @@ watch(
 
 @media (max-width: 900px) {
     .shell {
-        padding: 12px 20px 44px;
+        max-width: 100%;
+        padding: 12px 12px 44px;
+    }
+
+    .main-panel {
+        min-width: 0;
+        padding: 16px;
     }
 
     .config-grid {

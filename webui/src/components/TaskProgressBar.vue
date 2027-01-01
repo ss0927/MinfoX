@@ -10,11 +10,13 @@
         </div>
 
         <p v-if="detailText !== ''" class="task-progress-detail">{{ detailText }}</p>
+        <p v-if="etaText !== ''" class="task-progress-detail task-progress-eta">{{ etaText }}</p>
     </section>
 </template>
 
 <script setup>
 import { computed } from "vue";
+import { useProgressEta } from "../composables/useProgressEta.js";
 
 const props = defineProps({
     progress: { type: Object, required: true },
@@ -34,6 +36,12 @@ const displayPercentLabel = computed(() => {
 const fillStyle = computed(() => ({
     width: `${rawPercent.value}%`,
 }));
+
+const { etaText } = useProgressEta(
+    () => rawPercent.value,
+    () => rawPercent.value < 100,
+    () => props.progress?.indeterminate !== true,
+);
 
 const detailText = computed(() => {
     const detail = typeof props.progress?.detail === "string" ? props.progress.detail.trim() : "";

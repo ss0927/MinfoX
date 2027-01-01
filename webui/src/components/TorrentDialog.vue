@@ -108,10 +108,11 @@
                             <strong>{{ progressStage }}</strong>
                             <span>{{ progressDetail }}</span>
                             <span v-if="!progressIndeterminate" class="torrent-dialog-status-percent">{{ progressPercent }}%</span>
+                            <span v-if="etaText !== ''">{{ etaText }}</span>
                         </div>
 
                         <div class="torrent-dialog-actions">
-                            <button class="ghost" type="button" @click="handleSecondaryAction">{{ busy ? "停止任务" : "取消" }}</button>
+                            <button class="ghost" :class="{ stoppable: busy }" type="button" :disabled="stopping" @click="handleSecondaryAction">{{ busy ? (stopping ? "停止中..." : "停止任务") : "取消" }}</button>
                             <button type="submit" :disabled="busy || !hasTargetPath">制作并下载</button>
                         </div>
                     </form>
@@ -123,6 +124,7 @@
 
 <script setup>
 import { computed, reactive, watch } from "vue";
+import { useProgressEta } from "../composables/useProgressEta.js";
 
 const defaultOptions = {
     format: "v1",
@@ -154,6 +156,7 @@ const props = defineProps({
     open: { type: Boolean, required: true },
     busy: { type: Boolean, required: true },
     taskProgress: { type: Object, default: null },
+    stopping: { type: Boolean, default: false },
     targetPath: { type: String, required: true },
     initialOptions: { type: Object, default: () => ({}) },
 });
@@ -173,6 +176,11 @@ const progressPercent = computed(() => {
 const progressIndeterminate = computed(() => props.taskProgress?.indeterminate === true || progressPercent.value <= 0);
 const progressStage = computed(() => props.taskProgress?.stage || "制作种子");
 const progressDetail = computed(() => props.taskProgress?.detail || "正在制作种子。");
+const { etaText } = useProgressEta(
+    () => progressPercent.value,
+    () => props.busy && progressPercent.value < 100,
+    () => !progressIndeterminate.value,
+);
 
 watch(
     () => props.open,

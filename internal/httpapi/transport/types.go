@@ -46,28 +46,29 @@ type ResultFileItem struct {
 	Filename    string `json:"filename,omitempty"`
 	Size        int64  `json:"size,omitempty"`
 	PreviewURL  string `json:"preview_url,omitempty"`
+	FullURL     string `json:"full_url,omitempty"`
 	DownloadURL string `json:"download_url,omitempty"`
 }
 
 // ScreenshotJobResponse 表示截图后台任务的创建结果、状态查询结果和最终产出。
 type ScreenshotJobResponse struct {
-	OK              bool            `json:"ok"`
-	JobID           string          `json:"job_id,omitempty"`
-	Status          string          `json:"status,omitempty"`
-	Mode            string          `json:"mode,omitempty"`
-	Output          string          `json:"output,omitempty"`
-	DownloadURL     string          `json:"download_url,omitempty"`
-	Error           string          `json:"error,omitempty"`
-	Logs            string          `json:"logs,omitempty"`
-	LogEntries      []LogEntry      `json:"log_entries,omitempty"`
-	Progress        *TaskProgress   `json:"progress,omitempty"`
-	LinkItems       []ImageLinkItem `json:"link_items,omitempty"`
-	PNGLossyFiles   []string        `json:"png_lossy_files,omitempty"`
-	PNGLossyIndexes []int           `json:"png_lossy_indexes,omitempty"`
-	ResultFiles     []ResultFileItem `json:"result_files,omitempty"`
-	ResultExpiresAt int64           `json:"result_expires_at,omitempty"`
-	ResultZipURL    string          `json:"result_zip_url,omitempty"`
-	ResultSourcePath string         `json:"result_source_path,omitempty"`
+	OK               bool             `json:"ok"`
+	JobID            string           `json:"job_id,omitempty"`
+	Status           string           `json:"status,omitempty"`
+	Mode             string           `json:"mode,omitempty"`
+	Output           string           `json:"output,omitempty"`
+	DownloadURL      string           `json:"download_url,omitempty"`
+	Error            string           `json:"error,omitempty"`
+	Logs             string           `json:"logs,omitempty"`
+	LogEntries       []LogEntry       `json:"log_entries,omitempty"`
+	Progress         *TaskProgress    `json:"progress,omitempty"`
+	LinkItems        []ImageLinkItem  `json:"link_items,omitempty"`
+	PNGLossyFiles    []string         `json:"png_lossy_files,omitempty"`
+	PNGLossyIndexes  []int            `json:"png_lossy_indexes,omitempty"`
+	ResultFiles      []ResultFileItem `json:"result_files,omitempty"`
+	ResultExpiresAt  int64            `json:"result_expires_at,omitempty"`
+	ResultZipURL     string           `json:"result_zip_url,omitempty"`
+	ResultSourcePath string           `json:"result_source_path,omitempty"`
 }
 
 // TorrentJobResponse 表示制种后台任务的创建结果、状态查询结果和最终下载地址。

@@ -52,6 +52,7 @@
                             :value="searchKeyword"
                             type="text"
                             placeholder="模糊搜索当前目录"
+                            :disabled="busy"
                             @input="$emit('update:searchKeyword', $event.target.value)"
                         />
                     </div>

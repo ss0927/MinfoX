@@ -206,6 +206,9 @@ defineEmits(["copy", "clear", "download"]);
 }
 
 @media (max-width: 900px) {
+    .output-panel {
+        padding: 16px;
+    }
     .output-header {
         align-items: flex-start;
         flex-direction: column;

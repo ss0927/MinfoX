@@ -24,17 +24,20 @@ import (
 const contactSheetJobTTL = 65 * time.Minute
 
 type contactSheetJob struct {
-	mu          sync.RWMutex
-	id          string
-	status      string // pending/running/succeeded/failed/canceled
-	errMessage  string
-	sheetPath   string
-	fileSize    int64
-	filename    string
-	tmpDir      string
-	createdAt   time.Time
-	completedAt time.Time
-	cancel      context.CancelFunc
+	mu              sync.RWMutex
+	id              string
+	status          string // pending/running/canceling/succeeded/failed/canceled
+	errMessage      string
+	sheetPath       string
+	fileSize        int64
+	filename        string
+	tmpDir          string
+	count           int
+	logger          *infoLogger
+	createdAt       time.Time
+	completedAt     time.Time
+	cancel          context.CancelFunc
+	cancelRequested bool
 }
 
 var contactSheetJobs = struct {
@@ -43,14 +46,18 @@ var contactSheetJobs = struct {
 }{items: make(map[string]*contactSheetJob)}
 
 type contactSheetJobResponse struct {
-	OK          bool   `json:"ok"`
-	JobID       string `json:"job_id,omitempty"`
-	Status      string `json:"status,omitempty"`
-	DownloadURL string `json:"download_url,omitempty"`
-	PreviewURL  string `json:"preview_url,omitempty"`
-	Filename    string `json:"filename,omitempty"`
-	FileSize    int64  `json:"file_size,omitempty"`
-	Error       string `json:"error,omitempty"`
+	OK          bool                    `json:"ok"`
+	JobID       string                  `json:"job_id,omitempty"`
+	Status      string                  `json:"status,omitempty"`
+	DownloadURL string                  `json:"download_url,omitempty"`
+	PreviewURL  string                  `json:"preview_url,omitempty"`
+	FullURL     string                  `json:"full_url,omitempty"`
+	Filename    string                  `json:"filename,omitempty"`
+	FileSize    int64                   `json:"file_size,omitempty"`
+	Error       string                  `json:"error,omitempty"`
+	Logs        string                  `json:"logs,omitempty"`
+	LogEntries  []transport.LogEntry    `json:"log_entries,omitempty"`
+	Progress    *transport.TaskProgress `json:"progress,omitempty"`
 }
 
 func writeContactSheetJobResponse(w http.ResponseWriter, status int, payload contactSheetJobResponse) {
@@ -65,17 +72,22 @@ func (job *contactSheetJob) snapshot() contactSheetJobResponse {
 	defer job.mu.RUnlock()
 	// 与其他异步任务一致：任务存在即 ok=true，失败由 status/error 表达，
 	// 前端 waitForAsyncJob 统一处理终态。
+	entries := pickRealtimeLogEntries(job.logger)
 	resp := contactSheetJobResponse{
-		OK:       true,
-		JobID:    job.id,
-		Status:   job.status,
-		Error:    job.errMessage,
-		Filename: job.filename,
-		FileSize: job.fileSize,
+		OK:         true,
+		JobID:      job.id,
+		Status:     job.status,
+		Error:      job.errMessage,
+		Filename:   job.filename,
+		FileSize:   job.fileSize,
+		Logs:       pickRealtimeLogs(job.logger, ""),
+		LogEntries: entries,
+		Progress:   buildContactSheetTaskProgress(job.status, job.count, entries),
 	}
 	if job.status == "succeeded" {
 		resp.DownloadURL = "/api/contact-sheet-jobs/" + job.id + "/download"
 		resp.PreviewURL = "/api/contact-sheet-jobs/" + job.id + "/preview"
+		resp.FullURL = resp.PreviewURL + "?full=1"
 	}
 	return resp
 }
@@ -140,60 +152,109 @@ func ContactSheetJobsHandler(w http.ResponseWriter, r *http.Request) {
 		id:        jobID,
 		status:    "pending",
 		filename:  strings.TrimSuffix(base, filepath.Ext(base)) + "-contact-sheet.jpg",
+		count:     options.Count,
+		logger:    newInfoLogger(),
 		createdAt: time.Now(),
 	}
+	job.logger.LogLine("合图任务已提交，等待执行。")
 	contactSheetJobs.mu.Lock()
 	contactSheetJobs.items[jobID] = job
 	contactSheetJobs.mu.Unlock()
 
-	go job.run(inputPath, cleanup, options)
+	ctx, cancel := context.WithTimeout(context.Background(), config.RequestTimeout)
+	job.cancel = cancel
+	go job.run(ctx, inputPath, cleanup, options)
 	writeContactSheetJobResponse(w, http.StatusAccepted, job.snapshot())
 }
 
-func (job *contactSheetJob) run(inputPath string, cleanup func(), options screenshot.ContactSheetOptions) {
+func (job *contactSheetJob) run(ctx context.Context, inputPath string, cleanup func(), options screenshot.ContactSheetOptions) {
 	defer cleanup()
-	ctx, cancel := context.WithTimeout(context.Background(), config.RequestTimeout)
-	job.mu.Lock()
-	job.cancel = cancel
-	job.mu.Unlock()
-	defer cancel()
+	job.mu.RLock()
+	cancel := job.cancel
+	job.mu.RUnlock()
+	if cancel != nil {
+		defer cancel()
+	}
 
 	// 与其他后台任务共用并发名额，满时 pending 排队而非 429。
 	if !acquireJobSlot(ctx) {
-		job.finish("canceled", "", "任务已取消")
+		if ctx.Err() == context.DeadlineExceeded {
+			job.finish("failed", "", "合图生成超时，请重试。")
+		} else {
+			job.finish("canceled", "", "任务已取消")
+		}
 		return
 	}
 	defer releaseJobSlot()
 
 	job.mu.Lock()
+	if job.cancelRequested {
+		job.mu.Unlock()
+		job.finish("canceled", "", "任务已取消")
+		return
+	}
 	job.status = "running"
 	job.mu.Unlock()
+	job.logger.LogLine("开始生成合图。")
 
 	tmpDir, err := os.MkdirTemp("", "minfo-contact-*")
 	if err != nil {
 		log.Printf("[contact-sheet] create temp dir failed error=%s", sanitizeContactSheetError(err.Error(), inputPath, ""))
-		job.finish("failed", "", "合图生成失败: "+err.Error())
+		job.finish("failed", "", "合图生成失败: "+sanitizeContactSheetError(err.Error(), inputPath, ""))
 		return
 	}
 	job.mu.Lock()
 	job.tmpDir = tmpDir
 	job.mu.Unlock()
 
-	sheetPath, err := generateContactSheetWithFallback(ctx, inputPath, tmpDir, options)
+	sheetPath, err := generateContactSheetWithFallbackAndLog(ctx, inputPath, tmpDir, options, func(line string) {
+		job.logger.LogLine(sanitizeContactSheetError(line, inputPath, tmpDir))
+	})
 	if err != nil {
-		if ctx.Err() != nil {
-			job.finish("canceled", "", "任务已取消或超时")
+		if ctx.Err() == context.DeadlineExceeded {
+			job.finish("failed", "", "合图生成超时，请重试。")
 			return
 		}
-		job.finish("failed", "", "合图生成失败: "+err.Error())
+		if ctx.Err() != nil {
+			job.finish("canceled", "", "任务已取消")
+			return
+		}
+		job.finish("failed", "", "合图生成失败: "+sanitizeContactSheetError(err.Error(), inputPath, tmpDir))
 		return
 	}
+	job.logger.LogLine("合图已生成。")
 	job.finish("succeeded", sheetPath, "")
+}
+
+// requestCancel 与其他任务一致：立刻推进到 canceling，终态不回退。
+func (job *contactSheetJob) requestCancel() {
+	job.mu.Lock()
+	var cancel context.CancelFunc
+	switch job.status {
+	case "succeeded", "failed", "canceled", "canceling":
+		job.mu.Unlock()
+		return
+	default:
+		job.cancelRequested = true
+		job.status = "canceling"
+		job.errMessage = "任务取消中。"
+		cancel = job.cancel
+		job.mu.Unlock()
+	}
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (job *contactSheetJob) finish(status, sheetPath, errMessage string) {
 	job.mu.Lock()
 	defer job.mu.Unlock()
+	if job.status == "succeeded" || job.status == "failed" || job.status == "canceled" {
+		return
+	}
+	if job.cancelRequested && status == "succeeded" {
+		status, sheetPath, errMessage = "canceled", "", "任务已取消"
+	}
 	job.status = status
 	job.sheetPath = sheetPath
 	job.fileSize = 0
@@ -234,14 +295,23 @@ func ContactSheetJobHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
-		// preview 用 inline 供页面 <img> 直接显示，download 用 attachment 保存文件。
+		// preview 用 inline 供页面 <img> 显示缩小版（原图太宽手机解码慢），
+		// preview?full=1 查看原图，download 用 attachment 保存原图。
 		disposition := "attachment"
+		servePath := sheetPath
 		if parts[1] == "preview" {
 			disposition = "inline"
+			if r.URL.Query().Get("full") != "1" {
+				if previewPath := ensurePreviewImage(sheetPath); previewPath != "" {
+					servePath = previewPath
+				}
+			}
+			// 同一任务的预览图不变，允许浏览器缓存，刷新/重开秒显。
+			w.Header().Set("Cache-Control", "private, max-age=3600")
 		}
 		w.Header().Set("Content-Disposition",
 			fmt.Sprintf("%s; filename*=UTF-8''%s", disposition, urlPathEscape(filename)))
-		http.ServeFile(w, r, sheetPath)
+		http.ServeFile(w, r, servePath)
 		return
 	}
 
@@ -249,12 +319,7 @@ func ContactSheetJobHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeContactSheetJobResponse(w, http.StatusOK, job.snapshot())
 	case http.MethodDelete:
-		job.mu.RLock()
-		cancel := job.cancel
-		job.mu.RUnlock()
-		if cancel != nil {
-			cancel()
-		}
+		job.requestCancel()
 		writeContactSheetJobResponse(w, http.StatusOK, job.snapshot())
 	default:
 		writeContactSheetJobResponse(w, http.StatusMethodNotAllowed, contactSheetJobResponse{Error: "method not allowed"})

@@ -20,6 +20,11 @@ var contactSheetAbsolutePathPattern = regexp.MustCompile(`/(?:[^\s:'"<>]+/)+[^\s
 // generateContactSheetWithFallback 先按用户选择生成；失败后依次关闭字幕、
 // 再同时关闭 HDR 重试。上下文取消/超时时不做无意义重试。
 func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir string, options screenshot.ContactSheetOptions) (string, error) {
+	return generateContactSheetWithFallbackAndLog(ctx, inputPath, tmpDir, options, nil)
+}
+
+// generateContactSheetWithFallbackAndLog 同上，另把引擎日志转发给 onLog（独立合图进度条/日志用）。
+func generateContactSheetWithFallbackAndLog(ctx context.Context, inputPath, tmpDir string, options screenshot.ContactSheetOptions, onLog screenshot.LogHandler) (string, error) {
 	attempts := contactSheetFallbackAttempts(options)
 	var lastErr error
 	for i, attempt := range attempts {
@@ -29,10 +34,13 @@ func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir str
 		}
 
 		var engineLines []string
-		onLog := func(line string) {
+		collectLog := func(line string) {
 			line = strings.TrimSpace(line)
 			if line == "" {
 				return
+			}
+			if onLog != nil {
+				onLog(line)
 			}
 			engineLines = append(engineLines, line)
 			if len(engineLines) > 20 {
@@ -40,7 +48,7 @@ func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir str
 			}
 		}
 
-		sheetPath, _, err := generateContactSheet(ctx, inputPath, attemptDir, attempt, onLog)
+		sheetPath, _, err := generateContactSheet(ctx, inputPath, attemptDir, attempt, collectLog)
 		if err == nil {
 			if i > 0 {
 				log.Printf("[contact-sheet] generation succeeded after fallback attempt=%d subtitle_mode=%s hdr_processor=%s", i+1, attempt.SubtitleMode, attempt.HDRProcessor)
@@ -49,6 +57,9 @@ func generateContactSheetWithFallback(ctx context.Context, inputPath, tmpDir str
 		}
 
 		lastErr = err
+		if onLog != nil && i+1 < len(attempts) && ctx.Err() == nil {
+			onLog("[合图] 本次生成失败，正在降级重试（关闭字幕/HDR）。")
+		}
 		log.Printf("[contact-sheet] generation failed attempt=%d/%d subtitle_mode=%s hdr_processor=%s error=%s engine_tail=%q",
 			i+1, len(attempts), attempt.SubtitleMode, attempt.HDRProcessor,
 			sanitizeContactSheetError(err.Error(), inputPath, tmpDir),

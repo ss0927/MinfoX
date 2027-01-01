@@ -416,12 +416,14 @@ function normalizeContactSheetJobPayload(data = {}) {
         downloadURL: typeof data.download_url === "string" ? data.download_url : "",
         // 旧服务端无 preview_url 时退回 download 地址，<img> 仍可显示。
         previewURL: typeof data.preview_url === "string" && data.preview_url !== "" ? data.preview_url : (typeof data.download_url === "string" ? data.download_url : ""),
+        // 点击预览看原图；旧服务端无 full_url 时退回预览地址。
+        fullURL: typeof data.full_url === "string" && data.full_url !== "" ? data.full_url : (typeof data.preview_url === "string" ? data.preview_url : ""),
         filename: typeof data.filename === "string" ? data.filename : "",
         fileSize: Number.isFinite(data.file_size) && data.file_size > 0 ? data.file_size : 0,
         error: typeof data.error === "string" ? data.error : "",
-        logs: "",
-        logEntries: [],
-        progress: null,
+        logs: typeof data.logs === "string" ? data.logs : "",
+        logEntries: normalizeLogEntries(data.log_entries),
+        progress: normalizeTaskProgress(data.progress),
     };
 }
 
@@ -491,6 +493,7 @@ function normalizeResultFiles(value) {
             filename: typeof item.filename === "string" ? item.filename : "",
             size: Number(item.size) || 0,
             previewUrl: item.preview_url,
+            fullUrl: typeof item.full_url === "string" && item.full_url !== "" ? item.full_url : item.preview_url,
             downloadUrl: typeof item.download_url === "string" ? item.download_url : item.preview_url,
         }));
 }
