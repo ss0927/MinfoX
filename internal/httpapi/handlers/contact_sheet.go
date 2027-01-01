@@ -103,3 +103,13 @@ func urlPathEscape(s string) string {
 	}
 	return b.String()
 }
+
+// firstNonEmptyFormValue 按顺序取第一个非空表单值（contact_count 优先，兼容旧 count）。
+func firstNonEmptyFormValue(r *http.Request, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(r.FormValue(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}

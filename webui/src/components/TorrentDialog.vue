@@ -180,6 +180,7 @@ const { etaText } = useProgressEta(
     () => progressPercent.value,
     () => props.busy && progressPercent.value < 100,
     () => !progressIndeterminate.value,
+    () => props.taskProgress?.submittedAt || 0,
 );
 
 watch(

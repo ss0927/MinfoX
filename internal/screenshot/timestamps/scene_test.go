@@ -1,11 +1,14 @@
 package timestamps
 
-import "testing"
+import (
+	"math/rand"
+	"testing"
+)
 
 func TestPickSceneSecondsPrefersSceneNearCenter(t *testing.T) {
 	// 600s, 5 段（片头跳 60s，后段权重），段中心约 152/269/367/455/537
 	scenes := []float64{151, 250, 366, 450}
-	got := PickSceneSeconds(600, 5, scenes, nil)
+	got := pickSceneSeconds(600, 5, scenes, nil, nil)
 	if len(got) != 5 {
 		t.Fatalf("len=%d", len(got))
 	}
@@ -76,5 +79,51 @@ func TestSegmentCentersLaterWeight(t *testing.T) {
 	}
 	if early > 7 {
 		t.Fatalf("early half has %d/20 centers, want <=7", early)
+	}
+}
+
+func TestPickSceneSecondsRandomOffsetVaries(t *testing.T) {
+	// 场景点密集时，不同随机种子应选出不同时间点；同一种子可复现。
+	var scenes []float64
+	for sec := 0.0; sec < 7200; sec += 5 {
+		scenes = append(scenes, sec)
+	}
+	a := pickSceneSeconds(7200, 20, scenes, nil, rand.New(rand.NewSource(1)))
+	b := pickSceneSeconds(7200, 20, scenes, nil, rand.New(rand.NewSource(2)))
+	a2 := pickSceneSeconds(7200, 20, scenes, nil, rand.New(rand.NewSource(1)))
+	diff := 0
+	for i := range a {
+		if a[i] != b[i] {
+			diff++
+		}
+		if a[i] != a2[i] {
+			t.Fatalf("same seed not reproducible at %d: %d vs %d", i, a[i], a2[i])
+		}
+	}
+	if diff < 10 {
+		t.Fatalf("random offset barely varies: only %d/20 differ (%v vs %v)", diff, a, b)
+	}
+	// 随机偏移下相邻间隔仍足够大、不贴邻。
+	for _, got := range [][]int{a, b} {
+		for i := 1; i < len(got); i++ {
+			if gap := got[i] - got[i-1]; gap < 200 {
+				t.Fatalf("gap %d->%d = %ds too small", got[i-1], got[i], gap)
+			}
+		}
+	}
+}
+
+func TestPickSceneSecondsRandomFallbackVaries(t *testing.T) {
+	// 无场景候选时回退随机目标点，每次也应不同。
+	a := pickSceneSeconds(7200, 20, nil, nil, rand.New(rand.NewSource(3)))
+	b := pickSceneSeconds(7200, 20, nil, nil, rand.New(rand.NewSource(4)))
+	diff := 0
+	for i := range a {
+		if a[i] != b[i] {
+			diff++
+		}
+	}
+	if diff < 10 {
+		t.Fatalf("fallback barely varies: only %d/20 differ", diff)
 	}
 }

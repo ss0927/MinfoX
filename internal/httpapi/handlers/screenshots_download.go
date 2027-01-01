@@ -41,7 +41,7 @@ func handleScreenshotZipDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.RemoveAll(tempDir)
 
-	if err := writeScreenshotZipResponse(ctx, w, path, tempDir, options.Variant, options.SubtitleMode, options.HDRProcessor, options.SizeMode, options.Count, parseContactSheetFlag(r.URL.Query().Get("contact_sheet"))); err != nil {
+	if err := writeScreenshotZipResponse(ctx, w, path, tempDir, options.Variant, options.SubtitleMode, options.HDRProcessor, options.SizeMode, options.Count, parseContactSheetFlag(r.URL.Query().Get("contact_sheet")), screenshot.NormalizeContactSheetCount(r.URL.Query().Get("contact_count"))); err != nil {
 		transport.WriteError(w, http.StatusInternalServerError, err.Error())
 	}
 }
@@ -52,8 +52,8 @@ func shouldPrepareDownload(r *http.Request) bool {
 }
 
 // prepareScreenshotZipDownload 生成截图压缩包并保存到临时下载缓存，返回可复用的下载地址。
-func prepareScreenshotZipDownload(ctx context.Context, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode string, count int, contactSheet bool, onLog screenshot.LogHandler) (string, []string, string, error) {
-	zipBytes, files, logs, err := generateScreenshotZip(ctx, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode, count, contactSheet, onLog)
+func prepareScreenshotZipDownload(ctx context.Context, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode string, count int, contactSheet bool, contactCount int, onLog screenshot.LogHandler) (string, []string, string, error) {
+	zipBytes, files, logs, err := generateScreenshotZip(ctx, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode, count, contactSheet, contactCount, onLog)
 	if err != nil {
 		return "", nil, logs, err
 	}
@@ -67,8 +67,8 @@ func prepareScreenshotZipDownload(ctx context.Context, path, tempDir, variant, s
 }
 
 // writeScreenshotZipResponse 生成截图压缩包并直接以附件形式写回响应。
-func writeScreenshotZipResponse(ctx context.Context, w http.ResponseWriter, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode string, count int, contactSheet bool) error {
-	zipBytes, _, _, err := generateScreenshotZip(ctx, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode, count, contactSheet, nil)
+func writeScreenshotZipResponse(ctx context.Context, w http.ResponseWriter, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode string, count int, contactSheet bool, contactCount int) error {
+	zipBytes, _, _, err := generateScreenshotZip(ctx, path, tempDir, variant, subtitleMode, hdrProcessor, sizeMode, count, contactSheet, contactCount, nil)
 	if err != nil {
 		return err
 	}

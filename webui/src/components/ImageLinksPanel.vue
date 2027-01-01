@@ -5,7 +5,7 @@
             <div class="output-actions">
                 <button
                     class="ghost"
-                    :class="{ stoppable: isAppendActive }"
+                    
                     :disabled="appendDisabled"
                     @click="handleAppendClick"
                 >
@@ -13,7 +13,7 @@
                 </button>
                 <button class="ghost output-toolbar-btn" type="button" @click="$emit('copy-links')">{{ copyLinksLabel }}</button>
                 <button class="ghost output-toolbar-btn" type="button" @click="$emit('copy-bbcode')">{{ copyBBCodeLabel }}</button>
-                <button class="ghost output-toolbar-btn output-toolbar-btn-danger" type="button" :disabled="busy" @click="$emit('clear')">清空</button>
+                <button class="ghost output-toolbar-btn output-toolbar-btn-danger" type="button" @click="$emit('clear')">清空</button>
             </div>
         </div>
         <div class="output-body">
@@ -71,7 +71,6 @@
                                 <button
                                     class="output-link-copy copy-single-btn"
                                     type="button"
-                                    :disabled="busy"
                                     aria-label="复制该链接"
                                     title="复制该链接"
                                     @click.stop="$emit('copy-link', item.url)"
@@ -88,7 +87,7 @@
                                 v-if="item.isLossy"
                                 class="ghost output-link-original"
                                 type="button"
-                                :disabled="busy || !item.originalDownloadURL || downloadingOriginalIds.includes(item.id)"
+                                :disabled="!item.originalDownloadURL || downloadingOriginalIds.includes(item.id)"
                                 :title="item.originalDownloadURL ? '下载有损压缩前的 PNG 原图' : '当前截图未保留无损原图，请重新生成截图'"
                                 @click.stop="$emit('download-original', item)"
                             >
@@ -97,7 +96,7 @@
                             <button
                                 v-if="item.isLossy"
                                 class="ghost output-link-rerender"
-                                :class="{ stoppable: isRerenderActive }"
+                                
                                 type="button"
                                 :disabled="rerenderDisabled"
                                 @click.stop="handleRerenderClick(item)"
@@ -105,12 +104,11 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true">
                                     <path d="M12 5a7 7 0 0 1 6.2 3.8l1.3-2.3 1.3.8-2.1 3.8a.75.75 0 0 1-1 .3l-3.9-1.8.6-1.4 2.3 1A5.5 5.5 0 1 0 17.1 14h1.6A7 7 0 1 1 12 5Z" />
                                 </svg>
-                                {{ isRerenderActive ? (stoppingAction === "rerender-jpg" ? "停止中..." : "停止任务") : "重拍 JPG" }}
+                                重拍 JPG
                             </button>
                             <button
                                 class="ghost output-link-delete"
                                 type="button"
-                                :disabled="busy"
                                 aria-label="删除该链接"
                                 title="删除该链接"
                                 @click.stop="$emit('remove-link', item.id)"
@@ -157,37 +155,16 @@ const previewStateMap = ref({});
 const lossyTooltip = "为满足图床要求该图片已被有损压缩";
 
 const isAppendActive = computed(() => props.busy && props.activeAction === "append-links");
-const appendDisabled = computed(() => {
-    if (isAppendActive.value) {
-        return props.stoppingAction === "append-links";
-    }
-    return props.busy;
-});
-const appendLabel = computed(() => {
-    if (!isAppendActive.value) {
-        return "附加图床链接";
-    }
-    if (props.stoppingAction === "append-links") {
-        return "停止中...";
-    }
-    return "停止任务";
-});
+const appendDisabled = computed(() => false);
+const appendLabel = computed(() => (props.busy ? "附加图床链接 · 排队" : "附加图床链接"));
 
 const isRerenderActive = computed(() => props.busy && props.activeAction === "rerender-jpg");
-const rerenderDisabled = computed(() => (isRerenderActive.value ? props.stoppingAction === "rerender-jpg" : props.busy));
+const rerenderDisabled = computed(() => false);
 const handleRerenderClick = (item) => {
-    if (isRerenderActive.value) {
-        emit("stop-active");
-        return;
-    }
     emit("rerender-jpg", item);
 };
 
 const handleAppendClick = () => {
-    if (isAppendActive.value) {
-        emit("stop-active");
-        return;
-    }
     emit("append-links");
 };
 

@@ -35,3 +35,14 @@ func TestNormalizeHDRProcessor(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeContactSheetCount(t *testing.T) {
+	for input, want := range map[string]int{
+		"": 20, "abc": 20, "0": 20, "-5": 20, "31": 20, "100": 20,
+		"12": 12, "16": 16, "20": 20, "24": 24, "32": 32, " 24 ": 24,
+	} {
+		if got := NormalizeContactSheetCount(input); got != want {
+			t.Errorf("NormalizeContactSheetCount(%q) = %d, want %d", input, got, want)
+		}
+	}
+}

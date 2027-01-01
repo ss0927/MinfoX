@@ -7,6 +7,7 @@ package timestamps
 import (
 	"context"
 	"math"
+	"math/rand"
 	"os"
 	"regexp"
 	"sort"
@@ -184,11 +185,17 @@ func inBlack(t float64, blacks []blackInterval) bool {
 }
 
 // PickSceneSeconds 把时长按 count 分段，每段只在中心附近区域内选帧
-// （不跨段、不贴段边界），优先选离段中心最近的场景切换点（切换后 +1 秒
-// 避开转场帧），并强制相邻两格保持足够间隔，避免拼图相邻格落到同一
-// 场景；无候选或候选落在黑场时用段中心并避开黑场。段中心带
+// （不跨段、不贴段边界）。每段目标点在中心附近随机偏移（±12% 本地段长，
+// 仍在扫描窗口覆盖的选帧区内），优先选离目标点最近的场景切换点
+// （切换后 +1 秒避开转场帧），这样同一视频每次生成合图/截图选帧不同；
+// 并强制相邻两格保持足够间隔，避免拼图相邻格落到同一场景；
+// 无候选或候选落在黑场时用随机目标点并避开黑场。段中心带
 // 后段权重（见 segmentCenters）：前段少截、后段多覆盖。
 func PickSceneSeconds(duration float64, count int, scenes []float64, blacks []blackInterval) []int {
+	return pickSceneSeconds(duration, count, scenes, blacks, rand.New(rand.NewSource(time.Now().UnixNano())))
+}
+
+func pickSceneSeconds(duration float64, count int, scenes []float64, blacks []blackInterval, rng *rand.Rand) []int {
 	if duration <= 0 || count <= 0 {
 		return nil
 	}
@@ -212,6 +219,11 @@ func PickSceneSeconds(duration float64, count int, scenes []float64, blacks []bl
 		}
 		// 只在段中心附近 ±12% 本地段长选帧，相邻格不会贴得太近。
 		zoneStart, zoneEnd := center-local*0.12, center+local*0.12
+		// 随机偏移目标点：每次落在选帧区内不同位置，选出的场景点随之变化。
+		target := center
+		if rng != nil {
+			target = center + (rng.Float64()*2-1)*local*0.12
+		}
 		best := -1.0
 		bestDist := 1e18
 		for _, s := range scenes {
@@ -225,22 +237,22 @@ func PickSceneSeconds(duration float64, count int, scenes []float64, blacks []bl
 			if inBlack(candidate, blacks) || inBlack(float64(int(candidate)), blacks) {
 				continue
 			}
-			if dist := absFloat(candidate - center); dist < bestDist {
+			if dist := absFloat(candidate - target); dist < bestDist {
 				bestDist, best = dist, candidate
 			}
 		}
-		pick := center
+		pick := target
 		if best >= 0 {
 			pick = best
 		} else if inBlack(pick, blacks) {
-			// 段中心落在黑场：向段内两侧找最近的非黑位置
-			for offset := 1.0; offset < local*0.12; offset += 1.0 {
-				if center+offset < zoneEnd && !inBlack(center+offset, blacks) && !inBlack(float64(int(center+offset)), blacks) {
-					pick = center + offset
+			// 目标点落在黑场：向选帧区两侧找最近的非黑位置
+			for offset := 1.0; offset < local*0.24; offset += 1.0 {
+				if target+offset < zoneEnd && !inBlack(target+offset, blacks) && !inBlack(float64(int(target+offset)), blacks) {
+					pick = target + offset
 					break
 				}
-				if center-offset >= zoneStart && center-offset-prev >= minGap && !inBlack(center-offset, blacks) && !inBlack(float64(int(center-offset)), blacks) {
-					pick = center - offset
+				if target-offset >= zoneStart && target-offset-prev >= minGap && !inBlack(target-offset, blacks) && !inBlack(float64(int(target-offset)), blacks) {
+					pick = target - offset
 					break
 				}
 			}

@@ -1,13 +1,13 @@
 // Package handlers 提供全局后台任务并发上限（Fork 新增）。
-// 截图 / MediaInfo / BDInfo / 种子任务共用同一信号量，同时运行上限 2 个，
-// 超出的任务停留在 pending 状态排队等待（前端显示「等待开始」），
+// 截图 / MediaInfo / BDInfo / 种子 / 合图任务共用同一信号量，同时只运行 1 个（串行，
+// 避免小内存服务器被多个 4K 任务同时挤爆），超出的任务停留在 pending 状态排队等待，
 // 排队期间被取消时 acquireJobSlot 立即返回 false，不占名额。
 
 package handlers
 
 import "context"
 
-const maxConcurrentJobs = 2
+const maxConcurrentJobs = 1
 
 var jobSlots = make(chan struct{}, maxConcurrentJobs)
 

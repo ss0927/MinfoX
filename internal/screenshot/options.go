@@ -73,6 +73,29 @@ func NormalizeCount(raw string) int {
 	return normalizeScreenshotCount(count)
 }
 
+// 合图格数固定档位，避免任意数字导致排版/耗时不可控；非档位值回落默认 20。
+const DefaultContactSheetCount = 20
+
+var contactSheetCountPresets = []int{12, 16, 20, 24, 32}
+
+// NormalizeContactSheetCount 规范化合图格数；只接受固定档位，其余回落 20。
+func NormalizeContactSheetCount(raw string) int {
+	count, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return DefaultContactSheetCount
+	}
+	return normalizeContactSheetCount(count)
+}
+
+func normalizeContactSheetCount(count int) int {
+	for _, preset := range contactSheetCountPresets {
+		if count == preset {
+			return preset
+		}
+	}
+	return DefaultContactSheetCount
+}
+
 // normalizeScreenshotCount 规范化内部流程使用的截图数量。
 func normalizeScreenshotCount(count int) int {
 	switch {

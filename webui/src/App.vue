@@ -8,7 +8,7 @@
             <PathBrowser
                 v-model:path="path"
                 v-model:search-keyword="searchKeyword"
-                :busy="busy"
+                :busy="false"
                 :browser-dir="browserDir"
                 :browser-error="browserError"
                 :browser-loading="browserLoading"
@@ -41,20 +41,20 @@
                     <div id="config-panel" v-show="configExpanded" class="config-grid">
                         <div class="field">
                             <label class="field-label-muted">截图模式</label>
-                            <ScreenshotVariantPicker v-model="screenshotVariant" :busy="busy" />
+                            <ScreenshotVariantPicker v-model="screenshotVariant" :busy="false" />
                         </div>
 
                         <div class="field">
                             <label class="field-label-muted">BDInfo 输出</label>
-                            <BDInfoOutputPicker v-model="bdinfoMode" :busy="busy" />
+                            <BDInfoOutputPicker v-model="bdinfoMode" :busy="false" />
                         </div>
                         <div class="field config-field-wide">
                             <label class="field-label-muted">像素宽高比 (SAR)</label>
-                            <ScreenshotSizeModePicker v-model="screenshotSizeMode" :busy="busy" />
+                            <ScreenshotSizeModePicker v-model="screenshotSizeMode" :busy="false" />
                         </div>
                         <div class="field">
                             <label class="field-label-muted">字幕处理</label>
-                            <ScreenshotSubtitleModePicker v-model="screenshotSubtitleMode" :busy="busy" />
+                            <ScreenshotSubtitleModePicker v-model="screenshotSubtitleMode" :busy="false" />
                         </div>
                         <div class="field">
                             <div class="field-label-with-help">
@@ -73,7 +73,7 @@
                                     </span>
                                 </span>
                             </div>
-                            <ScreenshotHDRProcessorPicker v-model="screenshotHDRProcessor" :busy="busy" />
+                            <ScreenshotHDRProcessorPicker v-model="screenshotHDRProcessor" :busy="false" />
                         </div>
                         <div class="field">
                             <label for="screenshot-count" class="field-label-muted">截图数量</label>
@@ -85,7 +85,7 @@
                                 min="1"
                                 max="10"
                                 step="1"
-                                :disabled="busy"
+                                :disabled="false"
                                 :value="screenshotCountText"
                                 @input="handleScreenshotCountInput"
                                 @blur="handleScreenshotCountBlur"
@@ -94,56 +94,63 @@
                         <div class="field">
                             <label class="field-label-muted">附带合图</label>
                             <label class="contact-sheet-toggle">
-                                <input type="checkbox" v-model="contactSheet" :disabled="busy" />
-                                <span>下载截图 / 图床链接时附带 20 格合图</span>
+                                <input type="checkbox" v-model="contactSheet" :disabled="false" />
+                                <span>下载截图 / 图床链接时附带 {{ contactSheetCount }} 格合图</span>
                             </label>
+                        </div>
+                        <div class="field">
+                            <label class="field-label-muted">合图格数</label>
+                            <div class="domain-picker">
+                                <button v-for="preset in contactCountPresets" :key="preset" type="button" class="ghost domain-option contact-count-option" :class="{ active: contactSheetCount === preset }" @click="selectContactCountPreset(preset)">{{ preset }} 格</button>
+                            </div>
+                            <p class="field-hint">格数越多截得越全，生成也越慢。</p>
                         </div>
                         <div class="field">
                             <label class="field-label-muted">图床</label>
                             <div class="domain-picker">
-                                <button type="button" class="ghost domain-option" :class="{ active: imageHostProvider === 'pixhost' }" :disabled="busy" @click="imageHostProvider = 'pixhost'">Pixhost</button>
-                                <button type="button" class="ghost domain-option" :class="{ active: imageHostProvider === 'custom' }" :disabled="busy" @click="imageHostProvider = 'custom'">自定义</button>
+                                <button type="button" class="ghost domain-option" :class="{ active: imageHostProvider === 'pixhost' }" :disabled="false" @click="imageHostProvider = 'pixhost'">Pixhost</button>
+                                <button type="button" class="ghost domain-option" :class="{ active: imageHostProvider === 'custom' }" :disabled="false" @click="imageHostProvider = 'custom'">自定义</button>
                             </div>
                         </div>
                         <div v-if="imageHostProvider === 'pixhost'" class="field">
                             <label class="field-label-muted">Pixhost 域名</label>
-                            <PixhostDomainPicker v-model="pixhostDomain" :busy="busy" />
+                            <PixhostDomainPicker v-model="pixhostDomain" :busy="false" />
                         </div>
                         <template v-else>
                             <div class="field config-field-wide">
                                 <label for="custom-host-preset" class="field-label-muted">图床类型</label>
-                                <select id="custom-host-preset" class="config-text-input config-select-input" :value="customImageHost.preset" :disabled="busy" @change="handleImageHostPresetChange">
+                                <select id="custom-host-preset" class="config-text-input config-select-input" :value="customImageHost.preset" :disabled="false" @change="handleImageHostPresetChange">
                                     <option v-for="(preset, name) in imageHostPresets" :key="name" :value="name">{{ preset.label }}</option>
                                 </select>
                                 <p class="field-hint">{{ imageHostPresets[customImageHost.preset]?.hint }}</p>
                             </div>
                             <div class="field config-field-wide">
                                 <label for="custom-host-api-url" class="field-label-muted">自定义图床 API 地址</label>
-                                <input id="custom-host-api-url" v-model="customImageHost.apiURL" class="config-text-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" :placeholder="imageHostPresets[customImageHost.preset]?.apiPlaceholder" :disabled="busy" />
+                                <input id="custom-host-api-url" v-model="customImageHost.apiURL" class="config-text-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" :placeholder="imageHostPresets[customImageHost.preset]?.apiPlaceholder" :disabled="false" />
                             </div>
                             <div class="field config-field-wide">
                                 <label for="custom-host-key" class="field-label-muted">Key / Token（可空，仅存本机浏览器）</label>
-                                <input id="custom-host-key" v-model="customImageHost.key" class="config-text-input" type="password" autocomplete="off" spellcheck="false" placeholder="图床后台生成的 key" :disabled="busy" />
+                                <input id="custom-host-key" v-model="customImageHost.key" class="config-text-input" type="password" autocomplete="off" spellcheck="false" placeholder="图床后台生成的 key" :disabled="false" />
                             </div>
                             <template v-if="customImageHost.preset === 'generic'">
                                 <div class="field">
                                     <label for="custom-host-file-field" class="field-label-muted">文件字段名</label>
-                                    <input id="custom-host-file-field" v-model="customImageHost.fileField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="file" :disabled="busy" />
+                                    <input id="custom-host-file-field" v-model="customImageHost.fileField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="file" :disabled="false" />
                                 </div>
                                 <div class="field">
                                     <label class="field-label-muted">Key 传递方式</label>
                                     <div class="domain-picker">
-                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'form' }" :disabled="busy" @click="customImageHost.keyMode = 'form'">表单字段</button>
-                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'bearer' }" :disabled="busy" @click="customImageHost.keyMode = 'bearer'">Bearer</button>
+                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'form' }" :disabled="false" @click="customImageHost.keyMode = 'form'">表单字段</button>
+                                        <button type="button" class="ghost domain-option" :class="{ active: customImageHost.keyMode === 'bearer' }" :disabled="false" @click="customImageHost.keyMode = 'bearer'">Bearer</button>
                                     </div>
                                 </div>
                                 <div v-if="customImageHost.keyMode === 'form'" class="field">
                                     <label for="custom-host-key-field" class="field-label-muted">Key 字段名</label>
-                                    <input id="custom-host-key-field" v-model="customImageHost.keyField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="key" :disabled="busy" />
+                                    <input id="custom-host-key-field" v-model="customImageHost.keyField" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="key" :disabled="false" />
                                 </div>
                                 <div class="field config-field-wide">
                                     <label for="custom-host-url-path" class="field-label-muted">返回链接 JSON 路径（可空，自动探测）</label>
-                                    <input id="custom-host-url-path" v-model="customImageHost.urlPath" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="如 data.url" :disabled="busy" />
+                                    <input id="custom-host-url-path" v-model="customImageHost.urlPath" class="config-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="如 data.url" :disabled="false" />
                                 </div>
                             </template>
                         </template>
@@ -158,7 +165,7 @@
                                 autocomplete="off"
                                 spellcheck="false"
                                 placeholder="http://宿主机网关IP:7890"
-                                :disabled="busy"
+                                :disabled="false"
                             />
                         </div>
                     </div>
@@ -188,10 +195,22 @@
             </div>
         </section>
 
+        <TaskQueuePanel
+            v-if="showQueuePanel"
+            :entries="taskQueue"
+            :task-progress="taskProgress"
+            :stopping="stoppingAction !== ''"
+            @view="viewQueueEntry"
+            @cancel-queued="cancelQueuedEntry"
+            @stop-active="stopActiveTask"
+            @remove="removeQueueEntry"
+            @clear-finished="clearFinishedQueueEntries"
+        />
+
         <TorrentDialog
             :open="torrentDialogOpen"
-            :busy="busy"
-            :task-progress="taskProgress"
+            :busy="busy && activeAction === 'make-torrent'"
+            :task-progress="activeAction === 'make-torrent' ? taskProgress : null"
             :stopping="stoppingAction === 'make-torrent'"
             :target-path="path"
             :initial-options="torrentOptions"
@@ -225,7 +244,7 @@
 
         <ResultPreviewPanel
             v-if="showResultPanel"
-            :busy="busy"
+            :busy="false"
             :items="resultItems"
             :zip-url="resultZipURL"
             :finished-label="resultFinishedLabel"
@@ -235,7 +254,7 @@
 
         <ContactSheetPanel
             v-if="showContactSheetPanel"
-            :busy="busy"
+            :busy="false"
             :preview-url="contactSheetPreviewURL"
             :full-url="contactSheetFullURL"
             :download-url="contactSheetDownloadURL"
@@ -287,9 +306,10 @@ import ScreenshotSizeModePicker from "./components/ScreenshotSizeModePicker.vue"
 import ScreenshotSubtitleModePicker from "./components/ScreenshotSubtitleModePicker.vue";
 import ScreenshotVariantPicker from "./components/ScreenshotVariantPicker.vue";
 import TorrentDialog from "./components/TorrentDialog.vue";
+import TaskQueuePanel from "./components/TaskQueuePanel.vue";
 import { useMediaActions } from "./composables/useMediaActions";
 import { usePathBrowser } from "./composables/usePathBrowser";
-import { loadAppState, saveAppState } from "./utils/storage";
+import { CONTACT_SHEET_COUNT_PRESETS, loadAppState, normalizeContactSheetCount, saveAppState } from "./utils/storage";
 import { IMAGE_HOST_PRESETS, applyImageHostPreset } from "./utils/image-host-presets";
 
 const repoUrl = "https://github.com/ss0927/minfo";
@@ -304,6 +324,11 @@ const screenshotSizeMode = ref(persistedState.screenshotSizeMode);
 const screenshotCount = ref(persistedState.screenshotCount);
 const screenshotCountText = ref(`${persistedState.screenshotCount}`);
 const contactSheet = ref(persistedState.contactSheet !== false);
+const contactSheetCount = ref(normalizeContactSheetCount(persistedState.contactSheetCount));
+const contactCountPresets = CONTACT_SHEET_COUNT_PRESETS;
+const selectContactCountPreset = (preset) => {
+    contactSheetCount.value = normalizeContactSheetCount(preset);
+};
 const pixhostDomain = ref(persistedState.pixhostDomain);
 const imageHostProvider = ref(persistedState.imageHostProvider);
 const customImageHost = ref({ ...persistedState.customImageHost });
@@ -333,6 +358,7 @@ const mediaActions = useMediaActions(
     contactSheet,
     imageHostProvider,
     customImageHost,
+    contactSheetCount,
 );
 
 const clampScreenshotCount = (value) => {
@@ -417,6 +443,12 @@ const {
     showContactSheetPanel,
     downloadContactSheet,
     clearContactSheetPanel,
+    taskQueue,
+    showQueuePanel,
+    viewQueueEntry,
+    cancelQueuedEntry,
+    removeQueueEntry,
+    clearFinishedQueueEntries,
     runInfo,
     downloadShots,
     outputShotLinks,
@@ -455,8 +487,8 @@ const handleTorrentSubmit = async (options) => {
 };
 
 watch(
-    [path, browserDir, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, contactSheet, pixhostDomain, imageHostProvider, customImageHost, uploadProxyURL, configExpanded, bdinfoMode, torrentOptions],
-    ([nextPath, nextBrowserDir, nextVariant, nextSubtitleMode, nextHDRProcessor, nextSizeMode, nextScreenshotCount, nextContactSheet, nextPixhostDomain, nextImageHostProvider, nextCustomImageHost, nextUploadProxyURL, nextConfigExpanded, nextBDInfoMode, nextTorrentOptions]) => {
+    [path, browserDir, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, contactSheet, contactSheetCount, pixhostDomain, imageHostProvider, customImageHost, uploadProxyURL, configExpanded, bdinfoMode, torrentOptions],
+    ([nextPath, nextBrowserDir, nextVariant, nextSubtitleMode, nextHDRProcessor, nextSizeMode, nextScreenshotCount, nextContactSheet, nextContactSheetCount, nextPixhostDomain, nextImageHostProvider, nextCustomImageHost, nextUploadProxyURL, nextConfigExpanded, nextBDInfoMode, nextTorrentOptions]) => {
         saveAppState({
             path: nextPath,
             browserDir: nextBrowserDir,
@@ -466,6 +498,7 @@ watch(
             screenshotSizeMode: nextSizeMode,
             screenshotCount: nextScreenshotCount,
             contactSheet: nextContactSheet,
+            contactSheetCount: nextContactSheetCount,
             pixhostDomain: nextPixhostDomain,
             imageHostProvider: nextImageHostProvider,
             customImageHost: nextCustomImageHost,
@@ -482,6 +515,7 @@ watch(
 <style scoped>
 .domain-picker { display: flex; flex-wrap: wrap; gap: 10px; }
 .domain-option { min-width: 108px; border-color: rgba(33, 50, 60, 0.16); background: rgba(255, 255, 255, 0.88); color: var(--muted); font-weight: 500; box-shadow: none; }
+.contact-count-option { min-width: 76px; }
 .domain-option.active { background: rgba(47, 111, 109, 0.1); color: var(--accent); border-color: rgba(47, 111, 109, 0.42); font-weight: 700; }
 .grain {
     position: fixed;

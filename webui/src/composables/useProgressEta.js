@@ -1,28 +1,44 @@
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import { estimateRemainingSeconds, formatDuration } from "../utils/progress-eta.js";
 
 const SAMPLE_WINDOW_MS = 90_000;
 
 // Tracks percent samples from a progress getter and exposes a
 // human-readable "已用时 / 预计还需" label, ticking once a second.
-export function useProgressEta(getPercent, getActive, getDeterminate = () => true) {
+// 已用时按任务提交时间（getSubmittedAt）算：刷新/重开页面恢复任务时
+// 不从打开页面那一刻重新计时。没有提交时间时退回首次看到进度的时刻。
+export function useProgressEta(getPercent, getActive, getDeterminate = () => true, getSubmittedAt = () => 0) {
     const samples = ref([]);
     const startedAt = ref(null);
+    let trackedSubmittedAt = 0;
     const now = ref(Date.now());
     let timer = null;
 
     const record = (percent) => {
         const t = Date.now();
         now.value = t;
+        const submittedAt = Number(getSubmittedAt()) || 0;
+        if (submittedAt > 0 && submittedAt !== trackedSubmittedAt) {
+            // 新任务（或刷新后恢复的任务）：已用时从提交时间算，
+            // 采样清掉，避免上一个任务的进度污染预计剩余。
+            trackedSubmittedAt = submittedAt;
+            startedAt.value = Math.min(submittedAt, t);
+            samples.value = [{ t, p: percent }];
+            return;
+        }
         if (startedAt.value === null) {
             startedAt.value = t;
         }
         const list = samples.value;
         const last = list[list.length - 1];
         if (last && percent < last.p - 0.5) {
-            // New task (progress went backwards): start over.
+            // Progress went backwards: reset ETA samples. With a known
+            // submission time the elapsed clock keeps running from it;
+            // without one, treat it as a new task and restart the clock.
             samples.value = [{ t, p: percent }];
-            startedAt.value = t;
+            if (trackedSubmittedAt === 0) {
+                startedAt.value = t;
+            }
             return;
         }
         if (!last || percent !== last.p) {
@@ -35,11 +51,12 @@ export function useProgressEta(getPercent, getActive, getDeterminate = () => tru
     };
 
     watch(
-        () => [getPercent(), getActive()],
+        () => [getPercent(), getActive(), Number(getSubmittedAt()) || 0],
         ([percent, active]) => {
             if (!active) {
                 samples.value = [];
                 startedAt.value = null;
+                trackedSubmittedAt = 0;
                 return;
             }
             if (Number.isFinite(percent)) {
@@ -52,7 +69,7 @@ export function useProgressEta(getPercent, getActive, getDeterminate = () => tru
     timer = setInterval(() => {
         now.value = Date.now();
     }, 1000);
-    onBeforeUnmount(() => clearInterval(timer));
+    onScopeDispose(() => clearInterval(timer));
 
     const etaText = computed(() => {
         if (!getActive() || startedAt.value === null) {

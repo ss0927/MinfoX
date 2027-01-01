@@ -68,6 +68,7 @@ func (j *screenshotJob) run() {
 				uploadOptions,
 				j.logger.LogLine,
 				onItem,
+				j.contactCount,
 			)
 		} else {
 			result, err = screenshot.RunUploadWithLiveEventsWithOptions(
@@ -83,6 +84,7 @@ func (j *screenshotJob) run() {
 				uploadOptions,
 				j.logger.LogLine,
 				onItem,
+				j.contactCount,
 			)
 		}
 		if err != nil {
@@ -91,7 +93,7 @@ func (j *screenshotJob) run() {
 		}
 		j.succeed(result.Output, "", buildTransportImageLinkItems(result.Items), result.LossyPNGFiles, result.LossyPNGIndexes)
 	default:
-		downloadURL, files, _, err := prepareScreenshotZipDownload(ctx, j.inputPath, tempDir, j.variant, j.subtitleMode, j.hdrProcessor, j.sizeMode, j.count, j.contactSheet, j.logger.LogLine)
+		downloadURL, files, _, err := prepareScreenshotZipDownload(ctx, j.inputPath, tempDir, j.variant, j.subtitleMode, j.hdrProcessor, j.sizeMode, j.count, j.contactSheet, j.contactCount, j.logger.LogLine)
 		if err != nil {
 			j.fail(err)
 			return

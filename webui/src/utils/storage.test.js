@@ -92,3 +92,15 @@ test("custom image host config survives saving and reloading", () => {
     });
     assert.deepEqual(loadAppState().customImageHost, { preset: "chevereto", apiURL: "https://freeimage.host/api/1/upload", key: "k2", fileField: "source", keyMode: "form", keyField: "key", urlPath: "image.url" });
 });
+
+test("contact sheet count only accepts fixed presets", async () => {
+    const { normalizeContactSheetCount } = await import("./storage.js");
+    for (const preset of [12, 16, 20, 24, 32]) {
+        assert.equal(normalizeContactSheetCount(preset), preset);
+        saveAppState({ ...loadAppState(), contactSheetCount: preset });
+        assert.equal(loadAppState().contactSheetCount, preset);
+    }
+    for (const invalid of [31, 0, 100, "abc", undefined]) {
+        assert.equal(normalizeContactSheetCount(invalid), 20);
+    }
+});

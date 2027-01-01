@@ -25,6 +25,7 @@ type screenshotRequest struct {
 	SizeMode      string
 	Count         int
 	ContactSheet  bool
+	ContactCount  int
 	ProxyURL      string
 	PixhostDomain string
 	UploadOptions screenshot.UploadOptions
@@ -90,6 +91,7 @@ func parseScreenshotFormRequest(r *http.Request) (screenshotRequest, error) {
 	return screenshotRequest{
 		Mode:          screenshot.NormalizeMode(r.FormValue("mode")),
 		ContactSheet:  parseContactSheetFlag(r.FormValue("contact_sheet")),
+		ContactCount:  screenshot.NormalizeContactSheetCount(r.FormValue("contact_count")),
 		InputPath:     inputPath,
 		Cleanup:       cleanup,
 		Variant:       options.Variant,

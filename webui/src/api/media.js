@@ -52,7 +52,7 @@ export async function cancelInfoJob(jobId) {
     return data;
 }
 
-export async function createScreenshotJob(path, variant, subtitleMode, hdrProcessor, sizeMode, count, mode, proxyURL = "", pixhostDomain = "", timestamps = [], contactSheet = true, imageHost = null) {
+export async function createScreenshotJob(path, variant, subtitleMode, hdrProcessor, sizeMode, count, mode, proxyURL = "", pixhostDomain = "", timestamps = [], contactSheet = true, imageHost = null, contactCount = 20) {
     const response = await postForm("/api/screenshot-jobs", {
         path,
         mode,
@@ -62,6 +62,7 @@ export async function createScreenshotJob(path, variant, subtitleMode, hdrProces
         size_mode: sizeMode,
         count,
         contact_sheet: contactSheet ? "1" : "0",
+        contact_count: contactCount,
         proxy_url: proxyURL,
         pixhost_domain: pixhostDomain,
         timestamp: Array.isArray(timestamps) ? timestamps : [],
@@ -192,10 +193,11 @@ export async function cancelTorrentJob(jobId) {
     return data;
 }
 
-export async function createContactSheetJob(path, subtitleMode, hdrProcessor, sizeMode) {
+export async function createContactSheetJob(path, subtitleMode, hdrProcessor, sizeMode, contactCount = 20) {
     const response = await postForm("/api/contact-sheet-jobs", {
         path,
-        count: 20,
+        count: contactCount,
+        contact_count: contactCount,
         cols: 4,
         subtitle_mode: subtitleMode,
         hdr_processor: hdrProcessor,

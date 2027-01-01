@@ -1,6 +1,6 @@
-// Package screenshot 本地新增：20 格缩略图合图（contact sheet）。
+// Package screenshot 本地新增：缩略图合图（contact sheet，格数可自定义，默认 20）。
 // 截图流程完成后，用项目自带截图引擎（HDR 色调映射/字幕/SAR 与正常截图一致）
-// 额外均匀截取 20 帧拼成一张格子图，与正常截图一起进入 ZIP / 图床链接输出。
+// 额外截取多帧拼成一张格子图，与正常截图一起进入 ZIP / 图床链接输出。
 
 package screenshot
 
@@ -23,18 +23,19 @@ import (
 )
 
 const (
-	contactSheetCount    = 20
+	contactSheetCount    = DefaultContactSheetCount
 	contactSheetCols     = 4
 	contactSheetThumbW   = 2560
 	contactSheetFileName = "contact-sheet.jpg"
 )
 
 // appendContactSheet 在截图结果后追加合图文件；失败只记日志，不影响主流程。
-func appendContactSheet(ctx context.Context, inputPath, outputDir, subtitleMode, hdrProcessor, sizeMode string, result *ScreenshotsResult, onLog LogHandler) {
+func appendContactSheet(ctx context.Context, inputPath, outputDir, subtitleMode, hdrProcessor, sizeMode string, contactCount int, result *ScreenshotsResult, onLog LogHandler) {
+	contactCount = normalizeContactSheetCount(contactCount)
 	if onLog != nil {
-		onLog("[合图] 开始生成 20 格缩略图合图（额外截取 20 帧）...")
+		onLog(fmt.Sprintf("[合图] 开始生成 %d 格缩略图合图（额外截取 %d 帧）...", contactCount, contactCount))
 	}
-	sheet, frameCount, err := GenerateContactSheet(ctx, inputPath, outputDir, ContactSheetOptions{SubtitleMode: subtitleMode, HDRProcessor: hdrProcessor, SizeMode: sizeMode}, onLog)
+	sheet, frameCount, err := GenerateContactSheet(ctx, inputPath, outputDir, ContactSheetOptions{Count: contactCount, SubtitleMode: subtitleMode, HDRProcessor: hdrProcessor, SizeMode: sizeMode}, onLog)
 	if err != nil {
 		msg := "[合图] 生成失败，已跳过: " + err.Error()
 		if onLog != nil {
@@ -63,12 +64,7 @@ type ContactSheetOptions struct {
 }
 
 func (o ContactSheetOptions) normalized() ContactSheetOptions {
-	if o.Count <= 0 {
-		o.Count = contactSheetCount
-	}
-	if o.Count > 40 {
-		o.Count = 40
-	}
+	o.Count = normalizeContactSheetCount(o.Count)
 	if o.Cols <= 0 {
 		o.Cols = contactSheetCols
 	}
@@ -135,7 +131,7 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 
 	// 用自带截图引擎截帧：HDR/DV 色调映射、字幕、SAR 处理与正常截图一致。
 	// 合图固定 JPG，避免 PNG 体积过大。
-	// 合图进度以统一 [进度] 合图 x/20 格式输出，供任务进度条计入合图阶段；
+	// 合图进度以统一 [进度] 合图 x/格数 格式输出，供任务进度条计入合图阶段；
 	// 引擎自身日志仍加 [合图] 前缀，避免与主截图进度混淆。
 	if onLog != nil {
 		onLog(taskprogress.FormatStep(taskprogress.StageContact, 0, options.Count, fmt.Sprintf("正在截取第 1/%d 张合图帧。", options.Count)))
@@ -176,7 +172,7 @@ func GenerateContactSheet(ctx context.Context, inputPath, outputDir string, opti
 		"-hide_banner", "-loglevel", "error", "-y",
 		"-framerate", "1",
 		"-i", filepath.Join(seqDir, "%02d.jpg"),
-		"-vf", fmt.Sprintf("tile=%dx%d:padding=4:margin=4,format=yuvj444p", options.Cols, rows),
+		"-vf", contactTileFilter(options.Cols, rows),
 		"-frames:v", "1",
 		"-pix_fmt", "yuvj444p",
 		"-q:v", "1",
@@ -281,6 +277,40 @@ func captureContactFrames(ctx context.Context, sourcePath, framesDir string, opt
 	return frames, nil
 }
 
+// contactTileFilter 拼接滤镜：格子间留白色空隙（padding/margin），画面不贴在一起，看着整齐。
+func contactTileFilter(cols, rows int) string {
+	return fmt.Sprintf("tile=%dx%d:padding=20:margin=20:color=white,format=yuvj444p", cols, rows)
+}
+
+// contactFrameTimestampLabel 从帧文件名（01h02m03s.jpg）解析实际截取时间点，
+// 格式化为右下角时间戳标签；解析不了返回空串（不画标签）。
+func contactFrameTimestampLabel(framePath string) string {
+	base := filepath.Base(framePath)
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	var h, m, sec int
+	if _, err := fmt.Sscanf(base, "%dh%dm%ds", &h, &m, &sec); err != nil || m > 59 || sec > 59 {
+		return ""
+	}
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, sec)
+}
+
+// contactScaleFilter 缩放滤镜；label 非空时在右下角叠加半透明黑底白字时间戳，
+// 字号随格宽缩放（2560 宽约 64px），整图缩小时仍可读。
+func contactScaleFilter(thumbWidth int, label string) string {
+	scale := fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", thumbWidth)
+	if label == "" {
+		return scale
+	}
+	fontSize := thumbWidth / 40
+	if fontSize < 16 {
+		fontSize = 16
+	}
+	pad := fontSize / 2
+	escaped := strings.ReplaceAll(label, ":", "\\:")
+	return fmt.Sprintf("%s,drawtext=font='Sans':text='%s':fontsize=%d:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=%d:x=w-tw-%d:y=h-th-%d",
+		scale, escaped, fontSize, fontSize/4, pad, pad)
+}
+
 // scaleContactFrames 并行（4 路）把中间帧缩放为序号 JPG，供 tile 按序拼接。
 // 序号输出与帧顺序一一对应，并行不影响拼图顺序；任一帧失败返回该帧错误。
 func scaleContactFrames(ctx context.Context, frames []string, seqDir string, thumbWidth int) error {
@@ -304,15 +334,24 @@ func scaleContactFrames(ctx context.Context, frames []string, seqDir string, thu
 			defer wg.Done()
 			for j := range jobs {
 				out := filepath.Join(seqDir, fmt.Sprintf("%02d.jpg", j.index+1))
+				label := contactFrameTimestampLabel(j.frame)
 				args := []string{
 					"-hide_banner", "-loglevel", "error", "-y",
 					"-i", j.frame,
-					"-vf", fmt.Sprintf("scale=min(%d\\,iw):-2:flags=lanczos", thumbWidth),
+					"-vf", contactScaleFilter(thumbWidth, label),
 					"-q:v", "2",
 					out,
 				}
 				if outBytes, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
-					errs[j.index] = fmt.Errorf("第 %d 帧缩放失败: %s", j.index+1, strings.TrimSpace(string(outBytes)))
+					// 时间戳绘制失败（如环境缺字体）时退回无时间戳缩放，不让整张合图失败。
+					if label == "" {
+						errs[j.index] = fmt.Errorf("第 %d 帧缩放失败: %s", j.index+1, strings.TrimSpace(string(outBytes)))
+						continue
+					}
+					args[7] = contactScaleFilter(thumbWidth, "")
+					if outBytes, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+						errs[j.index] = fmt.Errorf("第 %d 帧缩放失败: %s", j.index+1, strings.TrimSpace(string(outBytes)))
+					}
 				}
 			}
 		}()

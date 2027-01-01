@@ -112,7 +112,7 @@ func pruneContactSheetJobs(now time.Time) {
 // parseContactSheetOptions 解析合图选项，字幕/HDR/SAR 继承界面设置（前端发送）。
 func parseContactSheetOptions(r *http.Request) screenshot.ContactSheetOptions {
 	return screenshot.ContactSheetOptions{
-		Count:        clampFormInt(r.FormValue("count"), 20, 1, 40),
+		Count:        screenshot.NormalizeContactSheetCount(firstNonEmptyFormValue(r, "contact_count", "count")),
 		Cols:         clampFormInt(r.FormValue("cols"), 4, 1, 10),
 		ThumbWidth:   clampFormInt(r.FormValue("thumb_width"), 2560, 160, 3840),
 		SubtitleMode: screenshot.NormalizeSubtitleMode(r.FormValue("subtitle_mode")),

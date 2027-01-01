@@ -1,58 +1,61 @@
 <template>
     <div class="actions">
-        <button class="action-btn" :class="{ stoppable: isActive('make-torrent') }" :disabled="isDisabled('make-torrent')" @click="handleClick('make-torrent', 'make-torrent')">
+        <button class="action-btn" :disabled="isDisabled('make-torrent')" @click="handleClick('make-torrent', 'make-torrent')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M8 6.5a4 4 0 0 1 8 0v2.2h-2V6.5a2 2 0 0 0-4 0v2.2H8V6.5Zm0 6.2h2v4.8a2 2 0 0 0 4 0v-4.8h2v4.8a4 4 0 0 1-8 0v-4.8Z" /><path d="M5.8 9h12.4v3.2H5.8V9Z" /></svg>
             </span>
             <span>{{ buildLabel("make-torrent", "制作种子") }}</span>
         </button>
-        <button v-if="props.lastHints.torrent" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'torrent')">
+        <button v-if="props.lastHints.torrent" class="action-btn last-result-btn"  @click="$emit('view-last', 'torrent')">
             <span>查看上次种子 {{ formatTime(props.lastHints.torrent.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isActive('mediainfo') }" :disabled="isDisabled('mediainfo')" @click="handleClick('mediainfo', 'mediainfo')">
+        <button class="action-btn" :disabled="isDisabled('mediainfo')" @click="handleClick('mediainfo', 'mediainfo')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6v-17Zm7 1.8v3.2h3.2L13 5.3Z" /><path d="M8.5 12h7v1.5h-7V12Zm0 3h7v1.5h-7V15Z" /></svg>
             </span>
             <span>{{ buildLabel("mediainfo", "生成 MediaInfo") }}</span>
         </button>
-        <button v-if="props.lastHints.mediainfo" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'mediainfo')">
+        <button v-if="props.lastHints.mediainfo" class="action-btn last-result-btn"  @click="$emit('view-last', 'mediainfo')">
             <span>查看上次MediaInfo {{ formatTime(props.lastHints.mediainfo.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isActive('bdinfo') }" :disabled="isDisabled('bdinfo')" @click="handleClick('bdinfo', 'bdinfo')">
+        <button class="action-btn" :disabled="isDisabled('bdinfo')" @click="handleClick('bdinfo', 'bdinfo')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M5 4h9l5 5v11H5V4Zm8 1.8V10h4.2L13 5.8Z" /><path d="M8 12h8v1.5H8V12Zm0 3h8v1.5H8V15Z" /></svg>
             </span>
             <span>{{ buildLabel("bdinfo", "生成 BDInfo") }}</span>
         </button>
-        <button v-if="props.lastHints.bdinfo" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'bdinfo')">
+        <button v-if="props.lastHints.bdinfo" class="action-btn last-result-btn"  @click="$emit('view-last', 'bdinfo')">
             <span>查看上次BDInfo {{ formatTime(props.lastHints.bdinfo.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isActive('download-shots') }" :disabled="isDisabled('download-shots')" @click="handleClick('download-shots', 'download-shots')">
+        <button class="action-btn" :disabled="isDisabled('download-shots')" @click="handleClick('download-shots', 'download-shots')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M5 5h14v9H5V5Zm2 2v5h10V7H7Z" /><path d="M11 15h2v3.2l2.2-2.2 1.3 1.3L12 21.8l-4.5-4.5L8.8 16l2.2 2.2V15Z" /></svg>
             </span>
             <span>{{ buildLabel("download-shots", "下载截图") }}</span>
         </button>
-        <button v-if="props.lastHints.screenshot" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'screenshot')">
+        <button v-if="props.lastHints.screenshot" class="action-btn last-result-btn"  @click="$emit('view-last', 'screenshot')">
             <span>查看上次截图 {{ formatTime(props.lastHints.screenshot.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isLinkActive }" :disabled="isLinkDisabled" @click="handleLinkClick">
+        <button class="action-btn" :disabled="isLinkDisabled" @click="handleLinkClick">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M9.2 7.3 7.8 5.9l-4.1 4.1a4 4 0 0 0 5.7 5.7l2.1-2.1-1.4-1.4L8 14.3a2 2 0 0 1-2.8-2.8l4-4.2Z" /><path d="m14.8 16.7 1.4 1.4 4.1-4.1a4 4 0 0 0-5.7-5.7l-2.1 2.1 1.4 1.4 2.1-2.1a2 2 0 0 1 2.8 2.8l-4 4.2Z" /><path d="m8.8 13.8 5-5 1.4 1.4-5 5-1.4-1.4Z" /></svg>
             </span>
-            <span>{{ isLinkActive ? (props.stoppingAction ? "停止中..." : "停止任务") : "生成图床链接" }}</span>
+            <span>{{ props.busy || props.contactSheetBusy ? "生成图床链接 · 排队" : "生成图床链接" }}</span>
         </button>
-        <button v-if="props.lastHints.links" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'links')">
+        <button v-if="props.lastHints.links" class="action-btn last-result-btn"  @click="$emit('view-last', 'links')">
             <span>查看上次图床链接 {{ formatTime(props.lastHints.links.finishedAt) }}</span>
         </button>
-        <button class="action-btn" :class="{ stoppable: isActive('contact-sheet') }" :disabled="isDisabled('contact-sheet')" @click="handleClick('contact-sheet', 'contact-sheet')">
+        <button class="action-btn" :disabled="isDisabled('contact-sheet')" @click="handleClick('contact-sheet', 'contact-sheet')">
             <span class="action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" /></svg>
             </span>
             <span>{{ buildLabel("contact-sheet", "生成合图") }}</span>
         </button>
-        <button v-if="props.lastHints['contact-sheet']" class="action-btn last-result-btn" :disabled="props.busy || props.contactSheetBusy" @click="$emit('view-last', 'contact-sheet')">
+        <button v-if="props.lastHints['contact-sheet']" class="action-btn last-result-btn"  @click="$emit('view-last', 'contact-sheet')">
             <span>查看上次合图 {{ formatTime(props.lastHints['contact-sheet'].finishedAt) }}</span>
+        </button>
+        <button v-if="props.busy || props.contactSheetBusy" class="action-btn stoppable" :disabled="props.stoppingAction !== ''" @click="$emit('stop-active')">
+            <span>{{ props.stoppingAction ? "停止中..." : "停止当前任务" }}</span>
         </button>
     </div>
 </template>
@@ -72,28 +75,16 @@ const emit = defineEmits(["mediainfo", "bdinfo", "download-shots", "output-links
 
 const isActive = (action) => props.busy && props.activeAction === action;
 const isLinkActive = computed(() => props.busy && ["output-links", "append-links", "rerender-jpg"].includes(props.activeAction));
-const isLinkDisabled = computed(() => (isLinkActive.value ? props.stoppingAction !== "" : props.busy || props.contactSheetBusy || !props.hasInput));
+// 批量队列：任务运行中按钮照常提交排队（切视频再点即排队），
+// 停止走独立的「停止当前任务」按钮，不再占用提交按钮。
+const isLinkDisabled = computed(() => !props.hasInput);
 const handleLinkClick = () => {
-    if (isLinkActive.value) {
-        emit("stop-active");
-        return;
-    }
     emit("output-links");
 };
 
-const isDisabled = (action) => {
-    if (isActive(action)) {
-        return props.stoppingAction === action;
-    }
-    // 单独合图生成中时主任务按钮一并禁用，与合图按钮互斥。
-    return props.busy || props.contactSheetBusy || !props.hasInput;
-};
+const isDisabled = () => !props.hasInput;
 
 const handleClick = (action, eventName) => {
-    if (isActive(action)) {
-        emit("stop-active");
-        return;
-    }
     emit(eventName);
 };
 
@@ -103,13 +94,8 @@ const formatTime = (ts) => {
 };
 
 const buildLabel = (action, idleLabel) => {
-    if (!isActive(action)) {
-        return idleLabel;
-    }
-    if (props.stoppingAction === action) {
-        return "停止中...";
-    }
-    return "停止任务";
+    void action;
+    return props.busy || props.contactSheetBusy ? `${idleLabel} · 排队` : idleLabel;
 };
 </script>
 

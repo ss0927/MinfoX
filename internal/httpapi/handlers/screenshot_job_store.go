@@ -41,6 +41,7 @@ type screenshotJob struct {
 	sizeMode        string
 	count           int
 	contactSheet    bool
+	contactCount    int
 	proxyURL        string
 	pixhostDomain   string
 	uploadOptions   screenshot.UploadOptions
@@ -87,6 +88,7 @@ func createScreenshotJob(request screenshotRequest) (*screenshotJob, error) {
 		sizeMode:      request.SizeMode,
 		count:         request.Count,
 		contactSheet:  request.ContactSheet,
+		contactCount:  request.ContactCount,
 		proxyURL:      request.ProxyURL,
 		pixhostDomain: request.PixhostDomain,
 		uploadOptions: request.UploadOptions,

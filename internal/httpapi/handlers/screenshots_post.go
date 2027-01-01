@@ -64,6 +64,7 @@ func handleScreenshotsPost(w http.ResponseWriter, r *http.Request) {
 			request.ContactSheet,
 			request.UploadOptions,
 			logger.LogLine,
+			request.ContactCount,
 		)
 		if err != nil {
 			transport.WriteJSON(w, http.StatusInternalServerError, transport.InfoResponse{
@@ -87,7 +88,7 @@ func handleScreenshotsPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if shouldPrepareDownload(r) {
-		downloadURL, _, logs, err := prepareScreenshotZipDownload(ctx, request.InputPath, tempDir, request.Variant, request.SubtitleMode, request.HDRProcessor, request.SizeMode, request.Count, request.ContactSheet, logger.LogLine)
+		downloadURL, _, logs, err := prepareScreenshotZipDownload(ctx, request.InputPath, tempDir, request.Variant, request.SubtitleMode, request.HDRProcessor, request.SizeMode, request.Count, request.ContactSheet, request.ContactCount, logger.LogLine)
 		if err != nil {
 			transport.WriteJSON(w, http.StatusInternalServerError, transport.InfoResponse{
 				OK:         false,
@@ -106,7 +107,7 @@ func handleScreenshotsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := writeScreenshotZipResponse(ctx, w, request.InputPath, tempDir, request.Variant, request.SubtitleMode, request.HDRProcessor, request.SizeMode, request.Count, request.ContactSheet); err != nil {
+	if err := writeScreenshotZipResponse(ctx, w, request.InputPath, tempDir, request.Variant, request.SubtitleMode, request.HDRProcessor, request.SizeMode, request.Count, request.ContactSheet, request.ContactCount); err != nil {
 		transport.WriteError(w, http.StatusInternalServerError, err.Error())
 	}
 }

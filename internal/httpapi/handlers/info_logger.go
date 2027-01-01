@@ -40,6 +40,10 @@ func (l *infoLogger) Logf(format string, args ...any) {
 		timestamp: now,
 		message:   line,
 	})
+	// 日志只留最近 500 行：任务记录在内存里，批量队列下也不能无限涨。
+	if len(l.lines) > 500 {
+		l.lines = append([]timedLogLine(nil), l.lines[len(l.lines)-500:]...)
+	}
 	l.mu.Unlock()
 }
 

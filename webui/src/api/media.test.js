@@ -121,10 +121,12 @@ test("contact sheet job create/fetch carry render options and preview URL", asyn
             }),
         };
     });
-    const created = await createContactSheetJob("/media/video.mkv", "auto", "libplacebo", "auto");
+    const created = await createContactSheetJob("/media/video.mkv", "auto", "libplacebo", "auto", 32);
     assert.equal(requests[0].url, "/api/contact-sheet-jobs");
     assert.equal(requests[0].options.body.get("subtitle_mode"), "auto");
     assert.equal(requests[0].options.body.get("hdr_processor"), "libplacebo");
+    assert.equal(requests[0].options.body.get("count"), "32");
+    assert.equal(requests[0].options.body.get("contact_count"), "32");
     assert.equal(created.previewURL, "/api/contact-sheet-jobs/sheet-job/preview");
     assert.equal(created.fullURL, "/api/contact-sheet-jobs/sheet-job/preview?full=1");
     const fetched = await fetchContactSheetJob("sheet-job");

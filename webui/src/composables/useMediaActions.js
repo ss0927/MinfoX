@@ -16,11 +16,12 @@ import {
     fetchTorrentJob,
     startPreparedDownload,
 } from "../api/media";
-import { clearActiveTask, clearLastTaskResult, clearLastZipResult, loadActiveTask, loadLastTaskResults, loadLastZipResult, saveActiveTask, saveLastTaskResult, saveLastZipResult } from "../utils/storage";
+import { clearActiveTask, clearLastTaskResult, clearLastZipResult, loadActiveTask, loadLastTaskResults, loadLastZipResult, loadTaskQueue, saveActiveTask, saveLastTaskResult, saveLastZipResult, saveTaskQueue } from "../utils/storage";
+import { createQueueEntry, findDuplicateQueueEntry, isQueueEntryActive, isQueueEntryFinished, normalizeQueueEntries, pickNextQueueEntry, pruneQueueEntries, shouldShowQueueList } from "../utils/task-queue";
 import { buildBBCodeText, buildCopyText, buildLinkText, copyText, extractDirectLinks, mergeOutputLinks } from "../utils/output";
 import { fetchJobWithRetry, shouldClearActiveTask, waitForAsyncJob as pollAsyncJob } from "../utils/async-job";
 
-export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, pixhostDomain, uploadProxyURL, hasInput, contactSheet, imageHostProvider, customImageHost) {
+export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode, screenshotHDRProcessor, screenshotSizeMode, screenshotCount, pixhostDomain, uploadProxyURL, hasInput, contactSheet, imageHostProvider, customImageHost, contactSheetCount) {
     const outputText = ref("");
     const linkItems = ref([]);
     const downloadingOriginalIds = ref([]);
@@ -48,9 +49,21 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const contactSheetFilename = ref("");
     const contactSheetFileSize = ref(0);
     const contactSheetFinishedAt = ref(0);
+    const contactSheetJobId = ref("");
     const contactSheetPanelVisible = ref(false);
     const showContactSheetPanel = computed(() => contactSheetPanelVisible.value && contactSheetPreviewURL.value !== "");
     const lastTaskRecords = ref({}); // kind -> 上次结果记录；按钮仅当源路径与当前选中视频匹配时显示
+    // 批量队列：提交时快照路径+配置，串行执行；运行中可切视频继续提交排队。
+    // 条目持久化到 localStorage，刷新后排队继续、运行中按 jobId 恢复。
+    const taskQueue = ref(normalizeQueueEntries(pruneQueueEntries(loadTaskQueue())));
+    const queueResultCache = {}; // entryId -> 完成时的 job 结果，点条目直接查看
+    let queueProcessing = false;
+    const showQueuePanel = computed(() => shouldShowQueueList(taskQueue.value));
+    const persistQueue = () => saveTaskQueue(taskQueue.value);
+    const updateQueueEntry = (id, patch) => {
+        taskQueue.value = taskQueue.value.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry));
+        persistQueue();
+    };
     // 上次结果保留 1 小时；now 每 30 秒刷新，过期按钮实时消失，不等刷新页面。
     const RESULT_TTL_MS = 60 * 60 * 1000;
     const now = ref(Date.now());
@@ -60,6 +73,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     onUnmounted(() => clearInterval(nowTimer));
     const isResultFresh = (finishedAt) => finishedAt > 0 && now.value - finishedAt < RESULT_TTL_MS;
     const lastTaskHints = computed(() => {
+        // 批量时结果统一走队列列表，不再在按钮区重复显示「查看上次」。
+        if (shouldShowQueueList(taskQueue.value)) return {};
         const hints = {};
         for (const [kind, record] of Object.entries(lastTaskRecords.value)) {
             if (isResultFresh(record.finishedAt) && sameMediaPath(record.sourcePath, path.value)) {
@@ -105,8 +120,15 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         linkStatusText.value = typeof text === "string" ? text : "";
     };
 
+    // 当前运行任务的提交时间（队列条目 createdAt）：进度条已用时按它算，
+    // 刷新恢复后不从打开页面重新计时。串行队列同一时刻只有一个运行任务。
+    let currentTaskSubmittedAt = 0;
     const setTaskProgress = (progress) => {
-        taskProgress.value = normalizeTaskProgressPayload(progress);
+        const normalized = normalizeTaskProgressPayload(progress);
+        if (normalized && currentTaskSubmittedAt > 0) {
+            normalized.submittedAt = currentTaskSubmittedAt;
+        }
+        taskProgress.value = normalized;
     };
 
     const clearOutputState = () => {
@@ -320,16 +342,18 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         }
     };
 
-    const runInfoTask = async ({ label, fields = {}, action, jobId = "" }) => {
+    const runInfoTask = async ({ label, fields = {}, action, jobId = "", spec = null, onJobCreated = null, submittedAt = 0 }) => {
+        const sourcePath = spec?.sourcePath || path.value.trim();
         const baseTask = {
             jobType: "info",
             action,
             panel: "output",
             jobId,
             logLabel: action || label.toLowerCase(),
-            sourcePath: path.value.trim(),
-            createdAt: Date.now(),
+            sourcePath,
+            createdAt: submittedAt > 0 ? submittedAt : Date.now(),
         };
+        currentTaskSubmittedAt = baseTask.createdAt;
 
         try {
             activateOutputPanel();
@@ -337,7 +361,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
             let trackedTask = baseTask;
             if (jobId === "") {
-                const job = await createInfoJob(path.value.trim(), action === "bdinfo" ? "bdinfo" : "mediainfo", fields);
+                const job = await createInfoJob(sourcePath, action === "bdinfo" ? "bdinfo" : "mediainfo", fields);
+                onJobCreated?.(job.jobId);
                 applyInfoProgress(label, action, job.status, job.progress);
                 trackedTask = {
                     ...baseTask,
@@ -351,8 +376,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             });
 
             clearPersistedActiveTask();
-            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: action === "bdinfo" ? "bdinfo" : "mediainfo", jobId: trackedTask.jobId, label, finishedAt: Date.now(), sourcePath: path.value.trim() });
+            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: action === "bdinfo" ? "bdinfo" : "mediainfo", jobId: trackedTask.jobId, label, finishedAt: Date.now(), sourcePath });
             setOutputText(result.output || "没有输出。");
+            return { ok: true, jobId: trackedTask.jobId, result };
         } catch (err) {
             if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
@@ -363,32 +389,35 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 activateOutputPanel();
                 setOutputText(`${label} 任务已取消。`);
                 showNotice(`${label} 任务已取消。`);
-                return;
+                return { ok: false, canceled: true, jobId: baseTask.jobId };
             }
 
             if (!shouldClearActiveTask(err)) {
                 showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
-                return;
+                return { ok: false, disconnected: true, jobId: loadActiveTask()?.jobId || jobId };
             }
             showOutputTaskMessage(resolveTaskErrorMessage(err, `${label} 任务已失效，请重新发起。`));
             showNotice(resolveTaskErrorMessage(err, `${label} 任务已失效，请重新发起。`));
+            return { ok: false, error: resolveTaskErrorMessage(err, `${label} 任务失败。`), jobId: baseTask.jobId };
         } finally {
             clearTaskProgress();
             setBusy(false);
         }
     };
 
-    const runDownloadTask = async ({ jobId = "" } = {}) => {
+    const runDownloadTask = async ({ jobId = "", spec = null, onJobCreated = null, suppressAutoDownload = false, submittedAt = 0 } = {}) => {
+        const sourcePath = spec?.sourcePath || path.value.trim();
         const baseTask = {
             jobType: "screenshot",
             action: "download-shots",
             panel: "output",
             jobId,
             logLabel: "screenshots download",
-            sourcePath: path.value.trim(),
-            createdAt: Date.now(),
+            sourcePath,
+            createdAt: submittedAt > 0 ? submittedAt : Date.now(),
         };
+        currentTaskSubmittedAt = baseTask.createdAt;
 
         try {
             activateOutputPanel();
@@ -396,7 +425,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
             let trackedTask = baseTask;
             if (jobId === "") {
-                const job = await createScreenshotJob(path.value.trim(), screenshotVariant.value, screenshotSubtitleMode.value, screenshotHDRProcessor.value, screenshotSizeMode.value, screenshotCount.value, "zip", "", "", [], contactSheet.value);
+                const job = await createScreenshotJob(sourcePath, spec?.variant ?? screenshotVariant.value, spec?.subtitleMode ?? screenshotSubtitleMode.value, spec?.hdrProcessor ?? screenshotHDRProcessor.value, spec?.sizeMode ?? screenshotSizeMode.value, spec?.count ?? screenshotCount.value, "zip", "", "", [], spec?.contactSheet ?? contactSheet.value, null, spec?.contactSheetCount ?? contactSheetCount?.value ?? 20);
+                onJobCreated?.(job.jobId);
                 applyDownloadProgress(job.status, job.progress);
                 trackedTask = {
                     ...baseTask,
@@ -418,9 +448,13 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             clearPersistedActiveTask();
-            applyScreenshotResult(trackedTask.jobId, result);
-            startPreparedDownload(new URL(result.downloadURL, window.location.origin).toString());
-            setOutputText(jobId === "" ? "截图已生成。" : "截图已生成，正在恢复下载。");
+            applyScreenshotResult(trackedTask.jobId, result, { sourcePath });
+            // 批量排队时不自动弹下载（浏览器会拦多个），结果在队列列表里点开下载。
+            if (!suppressAutoDownload) {
+                startPreparedDownload(new URL(result.downloadURL, window.location.origin).toString());
+            }
+            setOutputText(suppressAutoDownload ? "截图已生成，在任务队列里点开查看。" : jobId === "" ? "截图已生成。" : "截图已生成，正在恢复下载。");
+            return { ok: true, jobId: trackedTask.jobId, result };
         } catch (err) {
             if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
@@ -431,37 +465,41 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 activateOutputPanel();
                 setOutputText("截图任务已取消。");
                 showNotice("截图任务已取消。");
-                return;
+                return { ok: false, canceled: true, jobId: baseTask.jobId };
             }
 
             if (!shouldClearActiveTask(err)) {
                 showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
-                return;
+                return { ok: false, disconnected: true, jobId: loadActiveTask()?.jobId || jobId };
             }
             showOutputTaskMessage(resolveTaskErrorMessage(err, "截图任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "截图任务已失效，请重新发起。"));
+            return { ok: false, error: resolveTaskErrorMessage(err, "截图任务失败。"), jobId: baseTask.jobId };
         } finally {
             clearTaskProgress();
             setBusy(false);
         }
     };
 
-    const runLinkTask = async ({ action, jobId = "", variant = "", count = 0, timestamps = [], replaceItemId = "", savedLinkItems = null } = {}) => {
+    const runLinkTask = async ({ action, jobId = "", variant = "", count = 0, timestamps = [], replaceItemId = "", savedLinkItems = null, spec = null, onJobCreated = null, submittedAt = 0 } = {}) => {
         const previousStatusText = linkStatusText.value;
         const isAppend = action === "append-links";
         const isReplace = action === "rerender-jpg";
-        const baseLinkItems = isAppend || isReplace ? (Array.isArray(savedLinkItems) && savedLinkItems.length > 0 ? savedLinkItems : linkItems.value.map((item) => ({ ...item }))) : [];
+        const sourcePath = spec?.sourcePath || path.value.trim();
+        const specLinkItems = Array.isArray(spec?.linkItems) ? spec.linkItems : null;
+        const baseLinkItems = isAppend || isReplace ? (specLinkItems || (Array.isArray(savedLinkItems) && savedLinkItems.length > 0 ? savedLinkItems : linkItems.value.map((item) => ({ ...item })))) : [];
         const baseTask = {
             jobType: "screenshot",
             action,
             panel: "links",
             jobId,
             logLabel: isReplace ? "screenshots rerender jpg" : "screenshots upload",
-            sourcePath: path.value.trim(),
-            createdAt: Date.now(),
+            sourcePath,
+            createdAt: submittedAt > 0 ? submittedAt : Date.now(),
             linkItems: baseLinkItems,
         };
+        currentTaskSubmittedAt = baseTask.createdAt;
 
         try {
             activateImageLinksPanel(!isAppend && !isReplace);
@@ -469,21 +507,24 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
             let trackedTask = baseTask;
             if (jobId === "") {
-                const requestedTimestamps = normalizeTimestampList(timestamps);
+                const requestedTimestamps = normalizeTimestampList(spec?.timestamps ?? timestamps);
+                const customSnapshot = spec?.customImageHost ? { ...spec.customImageHost, key: spec.customImageHost.key || customImageHost?.value?.key || "" } : (customImageHost?.value || {});
                 const job = await createScreenshotJob(
-                    path.value.trim(),
-                    variant || screenshotVariant.value,
-                    screenshotSubtitleMode.value,
-                    screenshotHDRProcessor.value,
-                    screenshotSizeMode.value,
-                    count > 0 ? count : requestedTimestamps.length > 0 ? requestedTimestamps.length : screenshotCount.value,
+                    sourcePath,
+                    variant || spec?.variant || screenshotVariant.value,
+                    spec?.subtitleMode ?? screenshotSubtitleMode.value,
+                    spec?.hdrProcessor ?? screenshotHDRProcessor.value,
+                    spec?.sizeMode ?? screenshotSizeMode.value,
+                    count > 0 ? count : spec?.count > 0 ? spec.count : requestedTimestamps.length > 0 ? requestedTimestamps.length : screenshotCount.value,
                     "links",
-                    uploadProxyURL.value.trim(),
-                    pixhostDomain.value,
+                    spec?.uploadProxyURL ?? uploadProxyURL.value.trim(),
+                    spec?.pixhostDomain ?? pixhostDomain.value,
                     requestedTimestamps,
-                    contactSheet.value,
-                    { provider: imageHostProvider?.value || "pixhost", custom: customImageHost?.value || {} },
+                    spec?.contactSheet ?? contactSheet.value,
+                    { provider: spec?.imageHostProvider || imageHostProvider?.value || "pixhost", custom: customSnapshot },
+                    spec?.contactSheetCount ?? contactSheetCount?.value ?? 20,
                 );
+                onJobCreated?.(job.jobId);
                 applyLinkProgress(action, job.status, job.progress);
                 trackedTask = {
                     ...baseTask,
@@ -500,8 +541,9 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             });
 
             clearPersistedActiveTask();
-            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: "links", jobId: trackedTask.jobId, label: "图床链接", finishedAt: Date.now(), sourcePath: path.value.trim() });
-            applyLinkResult(action, result.output || "", result, baseLinkItems, replaceItemId);
+            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: "links", jobId: trackedTask.jobId, label: "图床链接", finishedAt: Date.now(), sourcePath });
+            applyLinkResult(action, result.output || "", result, baseLinkItems, spec?.replaceItemId ?? replaceItemId);
+            return { ok: true, jobId: trackedTask.jobId, result };
         } catch (err) {
             if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
@@ -511,39 +553,42 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             if (err?.canceled) {
                 handleCanceledLinkTask(action, previousStatusText);
                 showNotice(resolveLinkCanceledNotice(action));
-                return;
+                return { ok: false, canceled: true, jobId: baseTask.jobId };
             }
 
             if (isAppend || isReplace) {
                 const message = resolveTaskErrorMessage(err, isReplace ? "JPG 重拍任务已失效，请重新发起。" : "附加图床任务已失效，请重新发起。");
                 showLinkTaskMessage(linkItems.value.length > 0 ? `${message}（已有 ${linkItems.value.length} 条链接保留）` : message);
                 showNotice(message);
-                return;
+                return { ok: false, error: message, jobId: baseTask.jobId };
             }
 
             if (!shouldClearActiveTask(err)) {
                 showLinkTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
-                return;
+                return { ok: false, disconnected: true, jobId: loadActiveTask()?.jobId || jobId };
             }
             showLinkTaskMessage(resolveTaskErrorMessage(err, "图床任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "图床任务已失效，请重新发起。"));
+            return { ok: false, error: resolveTaskErrorMessage(err, "图床任务失败。"), jobId: baseTask.jobId };
         } finally {
             clearTaskProgress();
             setBusy(false);
         }
     };
 
-    const runTorrentTask = async ({ options = {}, jobId = "" } = {}) => {
+    const runTorrentTask = async ({ options = {}, jobId = "", spec = null, onJobCreated = null, suppressAutoDownload = false, submittedAt = 0 } = {}) => {
+        const sourcePath = spec?.sourcePath || path.value.trim();
         const baseTask = {
             jobType: "torrent",
             action: "make-torrent",
             panel: "output",
             jobId,
             logLabel: "torrent create",
-            sourcePath: path.value.trim(),
-            createdAt: Date.now(),
+            sourcePath,
+            createdAt: submittedAt > 0 ? submittedAt : Date.now(),
         };
+        currentTaskSubmittedAt = baseTask.createdAt;
 
         try {
             activateOutputPanel();
@@ -551,7 +596,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
             let trackedTask = baseTask;
             if (jobId === "") {
-                const job = await createTorrentJob(path.value.trim(), options);
+                const job = await createTorrentJob(sourcePath, spec?.torrentOptions ?? options);
+                onJobCreated?.(job.jobId);
                 applyTorrentProgress(job.status, job.progress);
                 trackedTask = {
                     ...baseTask,
@@ -573,11 +619,13 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             }
 
             clearPersistedActiveTask();
-            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: "torrent", jobId: trackedTask.jobId, label: "种子文件", finishedAt: Date.now(), sourcePath: path.value.trim() });
-            startPreparedDownload(new URL(result.downloadURL, window.location.origin).toString());
-            setOutputText(jobId === "" ? "种子已生成。" : "种子已生成，正在恢复下载。");
-            showNotice("种子已开始下载。", "success");
-            return true;
+            sessionCompletedTaskJobIds.add(trackedTask.jobId); saveLastTaskResult({ kind: "torrent", jobId: trackedTask.jobId, label: "种子文件", finishedAt: Date.now(), sourcePath });
+            if (!suppressAutoDownload) {
+                startPreparedDownload(new URL(result.downloadURL, window.location.origin).toString());
+            }
+            setOutputText(suppressAutoDownload ? "种子已生成，在任务队列里点开下载。" : jobId === "" ? "种子已生成。" : "种子已生成，正在恢复下载。");
+            showNotice(suppressAutoDownload ? "种子已生成。" : "种子已开始下载。", "success");
+            return { ok: true, jobId: trackedTask.jobId, result };
         } catch (err) {
             if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
@@ -588,17 +636,17 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
                 activateOutputPanel();
                 setOutputText("制种任务已取消。");
                 showNotice("制种任务已取消。");
-                return false;
+                return { ok: false, canceled: true, jobId: baseTask.jobId };
             }
 
             if (!shouldClearActiveTask(err)) {
                 showOutputTaskMessage("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，任务仍在服务器运行，回到页面会自动恢复。");
-                return false;
+                return { ok: false, disconnected: true, jobId: loadActiveTask()?.jobId || jobId };
             }
             showOutputTaskMessage(resolveTaskErrorMessage(err, "制种任务已失效，请重新发起。"));
             showNotice(resolveTaskErrorMessage(err, "制种任务已失效，请重新发起。"));
-            return false;
+            return { ok: false, error: resolveTaskErrorMessage(err, "制种任务失败。"), jobId: baseTask.jobId };
         } finally {
             clearTaskProgress();
             setBusy(false);
@@ -612,6 +660,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         contactSheetFilename.value = job.filename || "contact-sheet.jpg";
         contactSheetFileSize.value = Number.isFinite(job.fileSize) && job.fileSize > 0 ? job.fileSize : 0;
         contactSheetFinishedAt.value = finishedAt;
+        contactSheetJobId.value = job.jobId || "";
         contactSheetPanelVisible.value = contactSheetPreviewURL.value !== "";
         const record = { kind: "contact-sheet", jobId: job.jobId, label: "合图", finishedAt, sourcePath };
         sessionCompletedTaskJobIds.add(job.jobId);
@@ -621,7 +670,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearContactSheetPanel = () => {
-        if (anyTaskBusy()) return;
+        const contactEntry = taskQueue.value.find((item) => item.jobId && item.jobId === contactSheetJobId.value);
+        if (contactEntry) removeQueueEntry(contactEntry.id);
         contactSheetPanelVisible.value = false;
         contactSheetPreviewURL.value = "";
         contactSheetFullURL.value = "";
@@ -629,6 +679,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         contactSheetFilename.value = "";
         contactSheetFileSize.value = 0;
         contactSheetFinishedAt.value = 0;
+        contactSheetJobId.value = "";
         delete lastTaskResultCache["contact-sheet"];
         const records = { ...lastTaskRecords.value };
         delete records["contact-sheet"];
@@ -638,23 +689,25 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
     // 独立合图与截图共用同一套保留/恢复机制：activeTask 存 localStorage，
     // 刷新/切走回来继续轮询；成功存 lastTaskResult，「查看上次合图」可重开预览。
-    const runContactSheetTask = async ({ jobId = "", sourcePath = "" } = {}) => {
+    const runContactSheetTask = async ({ jobId = "", sourcePath = "", spec = null, onJobCreated = null, submittedAt = 0 } = {}) => {
         const baseTask = {
             jobType: "contact-sheet",
             action: "contact-sheet",
             panel: "contact-sheet",
             jobId,
             logLabel: "contact sheet",
-            sourcePath: sourcePath || path.value.trim(),
-            createdAt: Date.now(),
+            sourcePath: spec?.sourcePath || sourcePath || path.value.trim(),
+            createdAt: submittedAt > 0 ? submittedAt : Date.now(),
         };
+        currentTaskSubmittedAt = baseTask.createdAt;
         contactSheetBusy.value = true;
         try {
             activateOutputPanel();
             applyContactSheetProgress("pending");
             let trackedTask = baseTask;
             if (jobId === "") {
-                const job = await createContactSheetJob(path.value.trim(), screenshotSubtitleMode.value, screenshotHDRProcessor.value, screenshotSizeMode.value);
+                const job = await createContactSheetJob(baseTask.sourcePath, spec?.subtitleMode ?? screenshotSubtitleMode.value, spec?.hdrProcessor ?? screenshotHDRProcessor.value, spec?.sizeMode ?? screenshotSizeMode.value, spec?.contactSheetCount ?? contactSheetCount?.value ?? 20);
+                onJobCreated?.(job.jobId);
                 applyContactSheetProgress(job.status, job.progress);
                 trackedTask = { ...baseTask, jobId: job.jobId };
             }
@@ -669,6 +722,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             applyContactSheetResult(result, Date.now(), trackedTask.sourcePath);
             setOutputText("合图已生成。");
             showNotice("合图已生成。", "success");
+            return { ok: true, jobId: trackedTask.jobId, result };
         } catch (err) {
             if (shouldClearActiveTask(err)) {
                 clearPersistedActiveTask();
@@ -677,15 +731,16 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             if (err?.canceled) {
                 showOutputTaskMessage("合图任务已取消。");
                 showNotice("合图任务已取消。");
-                return;
+                return { ok: false, canceled: true, jobId: baseTask.jobId };
             }
             if (!shouldClearActiveTask(err)) {
                 showOutputTaskMessage("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
                 showNotice("连接中断，合图仍在服务器运行，回到页面会自动恢复。");
-                return;
+                return { ok: false, disconnected: true, jobId: loadActiveTask()?.jobId || jobId };
             }
             showOutputTaskMessage(resolveTaskErrorMessage(err, "合图任务已失效，请重新生成。"));
             showNotice(resolveTaskErrorMessage(err, "合图任务已失效，请重新生成。"));
+            return { ok: false, error: resolveTaskErrorMessage(err, "合图任务失败。"), jobId: baseTask.jobId };
         } finally {
             contactSheetBusy.value = false;
             clearTaskProgress();
@@ -693,25 +748,214 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         }
     };
 
-    const downloadContactSheet = async () => {
-        if (contactSheetBusy.value || busy.value) {
-            return;
+
+    // ---- 批量队列引擎 ----
+    // 提交时快照路径与全部配置，之后切视频/改配置不影响已排队任务。
+    // 串行执行（后端同时也只跑 1 个），结果条目保留 1 小时，点条目查看各自结果。
+    // 内存里只存条目元数据与 job 结果（链接/文件名），图片文件在服务器磁盘上。
+    const MAX_QUEUE_ENTRIES = 20;
+    const buildSpec = (extra = {}) => ({
+        sourcePath: path.value.trim(),
+        variant: screenshotVariant.value,
+        subtitleMode: screenshotSubtitleMode.value,
+        hdrProcessor: screenshotHDRProcessor.value,
+        sizeMode: screenshotSizeMode.value,
+        count: screenshotCount.value,
+        contactSheet: contactSheet.value,
+        contactSheetCount: contactSheetCount?.value ?? 20,
+        pixhostDomain: pixhostDomain.value,
+        uploadProxyURL: uploadProxyURL.value.trim(),
+        imageHostProvider: imageHostProvider?.value || "pixhost",
+        customImageHost: { ...(customImageHost?.value || {}) },
+        ...extra,
+    });
+
+    const submitQueueTask = (action, specExtra = {}) => {
+        const spec = buildSpec(specExtra);
+        if (!spec.sourcePath) {
+            showNotice("请先选择媒体路径。");
+            return null;
         }
+        const duplicate = findDuplicateQueueEntry(taskQueue.value, action, spec.sourcePath);
+        if (duplicate) {
+            showNotice(`这个视频的${duplicate.label}已在队列中，不用重复提交。`);
+            return duplicate;
+        }
+        taskQueue.value = pruneQueueEntries(taskQueue.value);
+        if (taskQueue.value.length >= MAX_QUEUE_ENTRIES) {
+            showNotice(`队列已满（${MAX_QUEUE_ENTRIES} 条），先清除已完成的再提交。`);
+            return null;
+        }
+        const entry = createQueueEntry({ action, sourcePath: spec.sourcePath, spec });
+        const ahead = taskQueue.value.filter(isQueueEntryActive).length;
+        taskQueue.value = [...taskQueue.value, entry];
+        persistQueue();
+        if (ahead > 0) {
+            showNotice(`已加入队列，前面还有 ${ahead} 个任务。`, "success");
+        }
+        void processQueue();
+        return entry;
+    };
+
+    const dispatchQueueEntry = async (entry) => {
+        const spec = entry.spec || {};
+        const onJobCreated = (jobId) => updateQueueEntry(entry.id, { jobId });
+        const suppressAutoDownload = taskQueue.value.length > 1;
+        switch (entry.action) {
+            case "mediainfo":
+                return runInfoTask({ label: "MediaInfo", action: "mediainfo", jobId: entry.jobId, spec, onJobCreated, submittedAt: entry.createdAt });
+            case "bdinfo":
+                return runInfoTask({ label: "BDInfo", action: "bdinfo", fields: spec.fields || {}, jobId: entry.jobId, spec, onJobCreated, submittedAt: entry.createdAt });
+            case "download-shots":
+                return runDownloadTask({ jobId: entry.jobId, spec, onJobCreated, suppressAutoDownload, submittedAt: entry.createdAt });
+            case "output-links":
+            case "append-links":
+            case "rerender-jpg":
+                return runLinkTask({ action: entry.action, jobId: entry.jobId, spec, onJobCreated, submittedAt: entry.createdAt });
+            case "make-torrent":
+                return runTorrentTask({ jobId: entry.jobId, spec, onJobCreated, suppressAutoDownload, submittedAt: entry.createdAt });
+            case "contact-sheet":
+                return runContactSheetTask({ jobId: entry.jobId, spec, onJobCreated, submittedAt: entry.createdAt });
+            default:
+                return { ok: false, error: `未知任务：${entry.action}` };
+        }
+    };
+
+    const processQueue = async () => {
+        if (queueProcessing) return;
+        queueProcessing = true;
+        try {
+            // 刷新恢复：只保留最早一条 running，其余退回排队（保留 jobId）。
+            taskQueue.value = normalizeQueueEntries(taskQueue.value);
+            persistQueue();
+            for (;;) {
+                // 严格按提交顺序：运行中（刷新恢复带 jobId）先续轮询，
+                // 排队任务不能抢先提交，否则进度显示等待中的新任务 0%。
+                const entry = pickNextQueueEntry(taskQueue.value);
+                if (!entry) break;
+                updateQueueEntry(entry.id, { status: "running", error: "" });
+                const outcome = await dispatchQueueEntry({ ...entry, status: "running" });
+                if (outcome?.disconnected) {
+                    // 连接中断：条目保持 running，回到页面/联网后 processQueue 续上。
+                    if (outcome.jobId) updateQueueEntry(entry.id, { jobId: outcome.jobId });
+                    break;
+                }
+                if (outcome?.ok) {
+                    // 只缓存结果元数据（链接/文件名），日志文本不进内存缓存。
+                    queueResultCache[entry.id] = outcome.result ? { ...outcome.result, logs: "", logEntries: [] } : null;
+                    updateQueueEntry(entry.id, {
+                        status: "succeeded",
+                        jobId: outcome.jobId || entry.jobId,
+                        finishedAt: Date.now(),
+                        error: "",
+                    });
+                } else if (outcome?.canceled) {
+                    updateQueueEntry(entry.id, { status: "canceled", finishedAt: Date.now(), error: "" });
+                } else {
+                    updateQueueEntry(entry.id, {
+                        status: "failed",
+                        finishedAt: Date.now(),
+                        error: outcome?.error || "任务失败。",
+                    });
+                }
+            }
+        } finally {
+            queueProcessing = false;
+        }
+    };
+
+    const cancelQueuedEntry = (id) => {
+        const entry = taskQueue.value.find((item) => item.id === id);
+        if (!entry || entry.status !== "queued") return;
+        updateQueueEntry(id, { status: "canceled", finishedAt: Date.now() });
+    };
+
+    const removeQueueEntry = (id) => {
+        delete queueResultCache[id];
+        taskQueue.value = taskQueue.value.filter((item) => item.id !== id);
+        persistQueue();
+    };
+
+    const clearFinishedQueueEntries = () => {
+        for (const entry of taskQueue.value) {
+            if (isQueueEntryFinished(entry)) delete queueResultCache[entry.id];
+        }
+        taskQueue.value = taskQueue.value.filter((item) => !isQueueEntryFinished(item));
+        persistQueue();
+    };
+
+    // 点队列条目查看它自己的结果：优先内存缓存（只有链接/文件名等元数据），
+    // 刷新后凭 jobId 从服务器取回（图片文件在服务器磁盘保留 1 小时）。
+    const viewQueueEntry = async (id) => {
+        const entry = taskQueue.value.find((item) => item.id === id);
+        if (!entry || entry.status !== "succeeded") return;
+        let job = queueResultCache[id];
+        if (!job) {
+            if (!entry.jobId) return;
+            const fetchJob = entry.action === "mediainfo" || entry.action === "bdinfo"
+                ? fetchInfoJob
+                : entry.action === "make-torrent"
+                    ? fetchTorrentJob
+                    : entry.action === "contact-sheet"
+                        ? fetchContactSheetJob
+                        : fetchScreenshotJob;
+            try {
+                job = await fetchJobWithRetry(fetchJob, entry.jobId, { retryWindowMs: 30 * 1000 });
+            } catch (err) {
+                showNotice(err?.status === 404 ? "这条结果已过期（保留 1 小时）。" : "取回结果失败，稍后再试。");
+                if (err?.status === 404) removeQueueEntry(id);
+                return;
+            }
+            if (job.status !== "succeeded") {
+                showNotice("这条结果已不可用。");
+                return;
+            }
+            queueResultCache[id] = job;
+        }
+        switch (entry.action) {
+            case "mediainfo":
+            case "bdinfo":
+                activateOutputPanel();
+                setOutputText(job.output || "没有输出。");
+                break;
+            case "download-shots":
+                applyScreenshotResult(entry.jobId, job, { sourcePath: entry.sourcePath, finishedAt: entry.finishedAt });
+                break;
+            case "output-links":
+            case "append-links":
+            case "rerender-jpg":
+                activateImageLinksPanel(true);
+                applyLinkResult(entry.action, job.output || "", job, entry.spec?.linkItems || [], entry.spec?.replaceItemId || "");
+                break;
+            case "contact-sheet":
+                applyContactSheetResult(job, entry.finishedAt, entry.sourcePath);
+                break;
+            case "make-torrent":
+                if (typeof job.downloadURL === "string" && job.downloadURL.trim() !== "") {
+                    startPreparedDownload(new URL(job.downloadURL, window.location.origin).toString());
+                    showNotice("种子已开始下载。", "success");
+                }
+                break;
+            default:
+        }
+    };
+
+    const downloadContactSheet = async () => {
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
         }
-        await runContactSheetTask();
+        submitQueueTask("contact-sheet");
     };
 
     const runInfo = async (url, label, fields = {}, action = "") => {
-        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
         }
         void url;
-        await runInfoTask({ label, fields, action });
+        void label;
+        submitQueueTask(action === "bdinfo" ? "bdinfo" : "mediainfo", { fields });
     };
 
     // 路径宽容匹配：规范化后相等，或「记录=文件、当前=其所在文件夹」单向父目录匹配，
@@ -747,12 +991,12 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const downloadShots = async () => {
-        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
         }
-        if (hasRetainedResult.value && sameMediaPath(resultSourcePath.value, path.value)) {
+        // 队列运行中直接排队，不弹「之前的截图还在」打断批量提交。
+        if (!anyTaskBusy() && hasRetainedResult.value && sameMediaPath(resultSourcePath.value, path.value)) {
             if (Date.now() - resultFinishedAt.value < RESULT_TTL_MS) {
                 downloadChoiceOpen.value = true;
                 return;
@@ -761,7 +1005,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             resultExpired.value = true;
             resultPanelVisible.value = false;
         }
-        await runDownloadTask();
+        submitQueueTask("download-shots");
     };
 
     const viewRetainedResult = () => {
@@ -772,7 +1016,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     const reshootRetainedResult = async () => {
         downloadChoiceOpen.value = false;
         resultPanelVisible.value = false;
-        await runDownloadTask();
+        submitQueueTask("download-shots");
     };
 
     const cancelDownloadChoice = () => {
@@ -780,36 +1024,30 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const outputShotLinks = async () => {
-        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
         }
-        await runLinkTask({ action: "output-links" });
+        submitQueueTask("output-links");
     };
 
     const makeTorrent = async (options = {}) => {
-        if (anyTaskBusy()) return false;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return false;
         }
-        return runTorrentTask({ options });
+        return submitQueueTask("make-torrent", { torrentOptions: { ...options } }) !== null;
     };
 
     const appendShotLinks = async () => {
-        if (anyTaskBusy()) return;
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
         }
-        await runLinkTask({ action: "append-links" });
+        submitQueueTask("append-links", { linkItems: linkItems.value.map((item) => ({ ...item })) });
     };
 
     const rerenderLossyLinkAsJPG = async (item) => {
-        if (anyTaskBusy()) {
-            return;
-        }
         if (!hasInput.value) {
             showNotice("请先选择媒体路径。");
             return;
@@ -824,17 +1062,17 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
             showNotice("无法从文件名识别截图时间点。");
             return;
         }
-        await runLinkTask({
-            action: "rerender-jpg",
+        submitQueueTask("rerender-jpg", {
             variant: "jpg",
             count: 1,
             timestamps: [timestamp],
             replaceItemId: item.id,
+            linkItems: linkItems.value.map((entry) => ({ ...entry })),
         });
     };
 
     const downloadLosslessOriginal = async (item) => {
-        if (anyTaskBusy() || downloadingOriginalIds.value.includes(item?.id)) {
+        if (downloadingOriginalIds.value.includes(item?.id)) {
             return;
         }
         if (!item?.isLossy || !item.originalDownloadURL) {
@@ -852,7 +1090,7 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         }
     };
 
-    const applyScreenshotResult = (jobId, result) => {
+    const applyScreenshotResult = (jobId, result, { sourcePath = "", finishedAt = 0 } = {}) => {
         const items = Array.isArray(result?.resultFiles) ? result.resultFiles : [];
         if (items.length === 0) {
             return;
@@ -860,17 +1098,18 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         resultItems.value = items;
         resultZipURL.value = result.resultZipURL || "";
         resultJobId.value = jobId;
-        resultSourcePath.value = result.resultSourcePath || path.value.trim();
-        resultFinishedAt.value = Date.now();
+        resultSourcePath.value = result.resultSourcePath || sourcePath || path.value.trim();
+        resultFinishedAt.value = finishedAt || Date.now();
         resultExpired.value = false;
         resultPanelVisible.value = true;
         saveLastZipResult(jobId, resultFinishedAt.value, resultSourcePath.value);
     };
 
     const clearScreenshotResultPanel = () => {
-        if (anyTaskBusy()) return;
         if (resultJobId.value !== "") {
             void clearScreenshotResult(resultJobId.value);
+            const entry = taskQueue.value.find((item) => item.jobId === resultJobId.value);
+            if (entry) removeQueueEntry(entry.id);
         }
         resultItems.value = [];
         resultZipURL.value = "";
@@ -936,9 +1175,6 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const restoreLastTaskResult = async () => {
-        if (anyTaskBusy()) {
-            return;
-        }
         const saved = loadLastTaskResults();
         for (const [kind, record] of Object.entries(saved)) {
             if (lastTaskRecords.value[kind] || sessionCompletedTaskJobIds.has(record.jobId)) {
@@ -972,7 +1208,6 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const viewLastTaskResult = (kind) => {
-        if (anyTaskBusy()) return;
         if (kind === "screenshot") {
             viewRetainedResult();
             return;
@@ -1018,28 +1253,28 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
         switch (persistedTask.action) {
             case "mediainfo":
-                await runInfoTask({ label: "MediaInfo", action: "mediainfo", jobId: persistedTask.jobId });
+                await runInfoTask({ label: "MediaInfo", action: "mediainfo", jobId: persistedTask.jobId, submittedAt: persistedTask.createdAt });
                 return;
             case "bdinfo":
-                await runInfoTask({ label: "BDInfo", action: "bdinfo", fields: {}, jobId: persistedTask.jobId });
+                await runInfoTask({ label: "BDInfo", action: "bdinfo", fields: {}, jobId: persistedTask.jobId, submittedAt: persistedTask.createdAt });
                 return;
             case "download-shots":
-                await runDownloadTask({ jobId: persistedTask.jobId });
+                await runDownloadTask({ jobId: persistedTask.jobId, submittedAt: persistedTask.createdAt });
                 return;
             case "output-links":
-                await runLinkTask({ action: "output-links", jobId: persistedTask.jobId });
+                await runLinkTask({ action: "output-links", jobId: persistedTask.jobId, submittedAt: persistedTask.createdAt });
                 return;
             case "append-links":
-                await runLinkTask({ action: "append-links", jobId: persistedTask.jobId, savedLinkItems: persistedTask.linkItems });
+                await runLinkTask({ action: "append-links", jobId: persistedTask.jobId, savedLinkItems: persistedTask.linkItems, submittedAt: persistedTask.createdAt });
                 return;
             case "rerender-jpg":
-                await runLinkTask({ action: "rerender-jpg", jobId: persistedTask.jobId, savedLinkItems: persistedTask.linkItems });
+                await runLinkTask({ action: "rerender-jpg", jobId: persistedTask.jobId, savedLinkItems: persistedTask.linkItems, submittedAt: persistedTask.createdAt });
                 return;
             case "make-torrent":
-                await runTorrentTask({ jobId: persistedTask.jobId });
+                await runTorrentTask({ jobId: persistedTask.jobId, submittedAt: persistedTask.createdAt });
                 return;
             case "contact-sheet":
-                await runContactSheetTask({ jobId: persistedTask.jobId, sourcePath: persistedTask.sourcePath });
+                await runContactSheetTask({ jobId: persistedTask.jobId, sourcePath: persistedTask.sourcePath, submittedAt: persistedTask.createdAt });
                 return;
             default:
                 clearPersistedActiveTask();
@@ -1047,9 +1282,6 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearOutputText = () => {
-        if (anyTaskBusy()) {
-            return;
-        }
         clearOutputState();
         if (activePanel.value === "output") {
             hidePanels();
@@ -1057,9 +1289,6 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const clearLinkItems = () => {
-        if (anyTaskBusy()) {
-            return;
-        }
         clearLinkState();
         if (activePanel.value === "links") {
             hidePanels();
@@ -1155,7 +1384,8 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
     };
 
     const removeLink = (id) => {
-        if (anyTaskBusy()) {
+        // 图床任务运行中进度会刷新链接列表，此时删会冲突；其它任务运行中可删。
+        if (busy.value && ["output-links", "append-links", "rerender-jpg"].includes(activeAction.value)) {
             return;
         }
 
@@ -1177,7 +1407,12 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
 
     const recoverPersistedState = () => {
         void (async () => {
-            await resumePersistedTask();
+            if (taskQueue.value.some(isQueueEntryActive)) {
+                // 队列接管恢复：运行中续轮询、排队中继续执行，不再走单任务恢复避免重复。
+                await processQueue();
+            } else {
+                await resumePersistedTask();
+            }
             await restoreLastScreenshotResult();
             await restoreLastTaskResult();
         })();
@@ -1239,6 +1474,12 @@ export function useMediaActions(path, screenshotVariant, screenshotSubtitleMode,
         showContactSheetPanel,
         downloadContactSheet,
         clearContactSheetPanel,
+        taskQueue,
+        showQueuePanel,
+        viewQueueEntry,
+        cancelQueuedEntry,
+        removeQueueEntry,
+        clearFinishedQueueEntries,
         runInfo,
         downloadShots,
         outputShotLinks,
@@ -1729,6 +1970,7 @@ function normalizeTaskProgressPayload(progress) {
     const current = Number.isFinite(progress.current) && progress.current > 0 ? Math.round(progress.current) : 0;
     const total = Number.isFinite(progress.total) && progress.total > 0 ? Math.round(progress.total) : 0;
     const indeterminate = progress.indeterminate === true;
+    const submittedAt = Number.isFinite(progress.submittedAt) && progress.submittedAt > 0 ? progress.submittedAt : 0;
 
     if (percent === 0 && stage === "" && detail === "" && current === 0 && total === 0 && !indeterminate) {
         return null;
@@ -1741,6 +1983,7 @@ function normalizeTaskProgressPayload(progress) {
         current,
         total,
         indeterminate,
+        submittedAt,
     };
 }
 

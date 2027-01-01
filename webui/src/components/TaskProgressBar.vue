@@ -41,6 +41,7 @@ const { etaText } = useProgressEta(
     () => rawPercent.value,
     () => rawPercent.value < 100,
     () => props.progress?.indeterminate !== true,
+    () => props.progress?.submittedAt || 0,
 );
 
 const detailText = computed(() => {

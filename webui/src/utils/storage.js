@@ -1,9 +1,11 @@
 import { applyImageHostPreset, normalizeImageHostPreset } from "./image-host-presets.js";
+import { normalizeQueueEntry, pruneQueueEntries } from "./task-queue.js";
 
 const STORAGE_KEY = "minfo:webui:state:v1";
 const ACTIVE_TASK_STORAGE_KEY = "minfo:webui:active-task:v1";
 const LAST_RESULT_STORAGE_KEY = "minfo:webui:last-zip-result:v1";
 const LAST_TASK_RESULT_STORAGE_KEY = "minfo:webui:last-task-result:v1";
+const TASK_QUEUE_STORAGE_KEY = "minfo:webui:task-queue:v1";
 const DEFAULT_STATE = {
     path: "",
     browserDir: "",
@@ -13,6 +15,7 @@ const DEFAULT_STATE = {
     screenshotSizeMode: "auto",
     screenshotCount: 4,
     contactSheet: true,
+    contactSheetCount: 20,
     pixhostDomain: "pixhost.to",
     imageHostProvider: "pixhost",
     customImageHost: {
@@ -154,6 +157,7 @@ function normalizeState(value) {
         screenshotSizeMode: normalizeSizeMode(source.screenshotSizeMode),
         screenshotCount: normalizeScreenshotCount(source.screenshotCount),
         contactSheet: source.contactSheet !== false,
+        contactSheetCount: normalizeContactSheetCount(source.contactSheetCount),
         pixhostDomain: normalizePixhostDomain(source.pixhostDomain),
         imageHostProvider: source.imageHostProvider === "custom" ? "custom" : "pixhost",
         customImageHost: normalizeCustomImageHost(source.customImageHost),
@@ -242,6 +246,13 @@ function normalizeScreenshotCount(value) {
         return DEFAULT_STATE.screenshotCount;
     }
     return Math.min(10, Math.max(1, parsed));
+}
+
+// 合图格数固定档位，与后端一致；非档位值回落 20。
+export const CONTACT_SHEET_COUNT_PRESETS = [12, 16, 20, 24, 32];
+export function normalizeContactSheetCount(value) {
+    const parsed = Number.parseInt(`${value ?? ""}`.trim(), 10);
+    return CONTACT_SHEET_COUNT_PRESETS.includes(parsed) ? parsed : DEFAULT_STATE.contactSheetCount;
 }
 
 function normalizeUploadProxyURL(value) {
@@ -355,5 +366,41 @@ export function clearLastTaskResult(kind) {
         const records = loadLastTaskResults();
         delete records[kind];
         window.localStorage.setItem(LAST_TASK_RESULT_STORAGE_KEY, JSON.stringify(records));
+    } catch {}
+}
+
+
+// 批量任务队列持久化：刷新/切走回来，排队中的继续排队、运行中的按 jobId 恢复轮询。
+// spec 里的图床 key 不重复落盘（App 状态里已有），执行时从当前配置补回。
+export function loadTaskQueue() {
+    if (!isStorageAvailable()) return [];
+    try {
+        const parsed = JSON.parse(window.localStorage.getItem(TASK_QUEUE_STORAGE_KEY) || "null");
+        if (!Array.isArray(parsed)) return [];
+        const entries = parsed.map(normalizeQueueEntry).filter(Boolean);
+        return pruneQueueEntries(entries);
+    } catch {
+        return [];
+    }
+}
+
+export function saveTaskQueue(entries) {
+    if (!isStorageAvailable()) return;
+    try {
+        const slim = (Array.isArray(entries) ? entries : []).map((entry) => {
+            const spec = { ...(entry.spec || {}) };
+            if (spec.customImageHost && typeof spec.customImageHost === "object") {
+                spec.customImageHost = { ...spec.customImageHost, key: "" };
+            }
+            return { ...entry, spec };
+        });
+        window.localStorage.setItem(TASK_QUEUE_STORAGE_KEY, JSON.stringify(slim));
+    } catch {}
+}
+
+export function clearTaskQueue() {
+    if (!isStorageAvailable()) return;
+    try {
+        window.localStorage.removeItem(TASK_QUEUE_STORAGE_KEY);
     } catch {}
 }
