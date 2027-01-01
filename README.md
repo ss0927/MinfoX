@@ -9,7 +9,7 @@
 [![Arch](https://img.shields.io/badge/amd64%20%7C%20arm64-555)](#快速部署)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-![MinfoX 主界面](docs/images/ui-main.png)
+![MinfoX 主界面（电脑端）](docs/images/minfox-desktop.png)
 
 </div>
 
@@ -60,6 +60,20 @@
 - 默认使用 Pixhost，无需配置；
 - 自定义图床提供 Chevereto（如 freeimage.host）、兰空 Lsky、EasyImages 三种预设，只需填写 API 地址和 Key / Token，字段名等参数自动填好；也支持手动填写的通用模式；
 - 自定义图床配置保存在浏览器本地，Key 随任务传入，服务端不落盘、不记日志。
+
+## 界面预览
+
+电脑端（1440 × 900）：
+
+![MinfoX 电脑端](docs/images/minfox-desktop.png)
+
+平板端（768 × 1024）：
+
+![MinfoX 平板端](docs/images/minfox-tablet.png)
+
+手机端（390 × 844）：
+
+![MinfoX 手机端](docs/images/minfox-mobile.png)
 
 ## 功能截图
 
