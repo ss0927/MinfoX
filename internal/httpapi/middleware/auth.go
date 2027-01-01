@@ -71,7 +71,7 @@ func Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
 		if !ok || !matchesCredential(password, pass) || (username != "" && !matchesCredential(username, user)) {
-			w.Header().Set("WWW-Authenticate", "Basic realm=\"minfo\"")
+			w.Header().Set("WWW-Authenticate", "Basic realm=\"MinfoX\"")
 			transport.WriteError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}

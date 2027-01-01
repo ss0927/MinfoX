@@ -24,7 +24,7 @@
             </a>
         </div>
         <div class="hero-copy">
-            <h1>minfo</h1>
+            <h1>MinfoX</h1>
             <p class="lead">一键生成MediaInfo/BDInfo/图床</p>
         </div>
     </header>

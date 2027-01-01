@@ -15,7 +15,7 @@ MODE="${1:-dlv}"
 LOCK_DIR="${TMPDIR:-/tmp}/minfo-docker-debug.lock"
 DEBUG_HOST_PORT_VALUE="${DEBUG_HOST_PORT:-48080}"
 DLV_HOST_PORT_VALUE="${DLV_HOST_PORT:-2345}"
-DEBUG_SERVICE="${DEBUG_SERVICE:-minfo-debug}"
+DEBUG_SERVICE="${DEBUG_SERVICE:-minfox-debug}"
 
 wait_for_port() {
     local port="$1"

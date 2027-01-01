@@ -312,7 +312,7 @@ import { usePathBrowser } from "./composables/usePathBrowser";
 import { CONTACT_SHEET_COUNT_PRESETS, loadAppState, normalizeContactSheetCount, saveAppState } from "./utils/storage";
 import { IMAGE_HOST_PRESETS, applyImageHostPreset } from "./utils/image-host-presets";
 
-const repoUrl = "https://github.com/ss0927/minfo";
+const repoUrl = "https://github.com/ss0927/MinfoX";
 const appVersion = `${import.meta.env.VITE_APP_VERSION || "dev"}`.trim() || "dev";
 const versionLabel = /^\d/.test(appVersion) ? `v${appVersion}` : appVersion;
 

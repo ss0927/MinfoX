@@ -1,4 +1,4 @@
-// Package main 提供 minfo 服务的命令行启动入口。
+// Package main 提供 MinfoX 服务的命令行启动入口。
 
 package main
 
@@ -17,6 +17,6 @@ func main() {
 		log.Fatal(err)
 	}
 
-	log.Printf("minfo %s listening on http://localhost%s", version.Version, server.Addr)
+	log.Printf("MinfoX %s listening on http://localhost%s", version.Version, server.Addr)
 	log.Fatal(server.ListenAndServe())
 }

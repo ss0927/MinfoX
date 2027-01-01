@@ -109,9 +109,9 @@ if [[ -n "$PROXY_HTTP" || -n "$PROXY_HTTPS" ]]; then
 fi
 
 docker compose -f docker-compose.yml up -d --build
-docker compose -f docker-compose.yml ps minfo
+docker compose -f docker-compose.yml ps minfox
 echo
 echo "remote release url: http://${REMOTE_SSH_HOST_VALUE}:38080"
 echo
-docker compose -f docker-compose.yml logs --no-color --tail 20 minfo
+docker compose -f docker-compose.yml logs --no-color --tail 20 minfox
 REMOTE_SCRIPT

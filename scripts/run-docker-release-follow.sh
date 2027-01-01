@@ -12,4 +12,4 @@ if [[ -f .env ]]; then
 fi
 
 docker compose up -d --build --remove-orphans
-docker compose logs -f minfo
+docker compose logs -f minfox

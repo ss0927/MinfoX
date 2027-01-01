@@ -2,6 +2,10 @@
 
 本仓库 Fork 自 [mirrorb/minfo](https://github.com/mirrorb/minfo)。版本号规则：格式为 `上游版本-contact.小版本`，例如 `1.1.8-contact.6`。每批 Fork 改动小版本 +1；同步上游新版本后换成新的上游版本号，小版本重新从 `.1` 数。
 
+## 未发布
+
+- **项目更名**：minfo 更名为 MinfoX，新镜像 `ghcr.io/ss0927/minfox`，Compose 服务名与容器名改为 `minfox`；`MINFO_` 环境变量、端口与挂载路径保持兼容。
+
 ## 1.1.8-contact.6（2027-01-01）
 
 ### 新增

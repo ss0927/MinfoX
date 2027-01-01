@@ -1,15 +1,15 @@
 <div align="center">
 
-# minfo
+# MinfoX
 
 面向自托管媒体库的 Web 工具：一键生成 MediaInfo / BDInfo、截图、合图和图床链接。
 
 [![Version](https://img.shields.io/badge/version-1.1.8--contact.6-4c8bf5)](CHANGELOG.md)
-[![Docker](https://img.shields.io/badge/ghcr.io-ss0927%2Fminfo-2496ed?logo=docker&logoColor=white)](https://github.com/ss0927/minfo/pkgs/container/minfo)
+[![Docker](https://img.shields.io/badge/ghcr.io-ss0927%2Fminfox-2496ed?logo=docker&logoColor=white)](https://github.com/ss0927/MinfoX/pkgs/container/minfox)
 [![Arch](https://img.shields.io/badge/amd64%20%7C%20arm64-555)](#快速部署)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-![minfo 主界面](docs/images/ui-main.png)
+![MinfoX 主界面](docs/images/ui-main.png)
 
 </div>
 
@@ -77,9 +77,9 @@
 
 ```yaml
 services:
-  minfo:
-    image: ghcr.io/ss0927/minfo:latest
-    container_name: minfo
+  minfox:
+    image: ghcr.io/ss0927/minfox:latest
+    container_name: minfox
     privileged: true
     ports:
       - "28080:28080"
@@ -149,7 +149,7 @@ ISO 需要容器具备挂载权限：确认 Compose 中保留了 `privileged: tr
 
 ## 项目来源与许可证
 
-本项目基于 [mirrorb/minfo](https://github.com/mirrorb/minfo) 修改，是非官方的 Fork 版本，并非原作者的官方版本。在原项目基础上主要增加了：
+MinfoX 基于 [mirrorb/minfo](https://github.com/mirrorb/minfo) 修改，是独立修改和持续开发的版本，并非原作者的官方版本。旧镜像 `ghcr.io/ss0927/minfo` 不再更新，新部署请使用 `ghcr.io/ss0927/minfox`；原有端口、挂载路径和 `MINFO_` 开头的环境变量保持不变。在原项目基础上主要增加了：
 
 - 场景选帧（低分辨率扫描、避开黑场与转场、后段权重、随机偏移）；
 - 合图格数档位、格间留白与时间戳、后台生成与失败降级重试；

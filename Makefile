@@ -11,7 +11,7 @@ PORT ?= 28080
 WEBUI_PORT ?= 48081
 GOCACHE ?= $(CURDIR)/.gocache
 WEBUI_DIR := webui
-BINARY := ./bin/minfo
+BINARY := ./bin/minfox
 
 help:
 	@printf '%s\n' \
@@ -55,4 +55,4 @@ docker-debug:
 	docker compose -f docker-compose.debug.yml up --build --remove-orphans
 
 docker-build:
-	docker build --target runtime -t minfo:local .
+	docker build --target runtime -t minfox:local .

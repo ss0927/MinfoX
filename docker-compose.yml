@@ -1,7 +1,7 @@
 services:
-  minfo:
-    image: ${MINFO_IMAGE:-minfo-local}
-    container_name: ${MINFO_CONTAINER_NAME:-minfo-local}
+  minfox:
+    image: ${MINFO_IMAGE:-ghcr.io/ss0927/minfox:latest}
+    container_name: ${MINFO_CONTAINER_NAME:-minfox}
     build:
       context: .
       target: runtime

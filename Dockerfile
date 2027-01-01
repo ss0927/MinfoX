@@ -34,7 +34,7 @@ ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0
 ENV GOPROXY=$GOPROXY
-RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w -X minfo/internal/version.Version=${APP_VERSION}" -o /out/minfo ./cmd/minfo
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w -X minfo/internal/version.Version=${APP_VERSION}" -o /out/minfox ./cmd/minfo
 
 # 构建 BDInfo (.NET)
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:9.0-alpine AS bdinfo-build
@@ -125,12 +125,12 @@ RUN set -eux; \
         util-linux \
         tzdata
 
-COPY --from=build /out/minfo /usr/local/bin/minfo
+COPY --from=build /out/minfox /usr/local/bin/minfox
 COPY --from=bdinfo-build /out/bdinfo/BDInfo /usr/local/bin/bdinfo
 COPY --from=media-helper-build /out/bdsub /usr/local/bin/bdsub
 COPY --from=mkbrr /out/mkbrr /usr/local/bin/mkbrr
 
-RUN chmod +x /usr/local/bin/minfo /usr/local/bin/bdinfo /usr/local/bin/bdsub /usr/local/bin/mkbrr
+RUN chmod +x /usr/local/bin/minfox /usr/local/bin/bdinfo /usr/local/bin/bdsub /usr/local/bin/mkbrr
 
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
@@ -138,7 +138,7 @@ ENV PORT=28080
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 
 EXPOSE 28080
-ENTRYPOINT ["/usr/local/bin/minfo"]
+ENTRYPOINT ["/usr/local/bin/minfox"]
 
 # 本地调试环境 (Go + Delve + 运行依赖)
 FROM golang:${GO_VERSION}-alpine AS debug

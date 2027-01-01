@@ -9,7 +9,7 @@ on:
         default: '20'
 
 env:
-  PACKAGE_NAME: ${{ github.event.repository.name }}
+  PACKAGE_NAME: minfox
 
 jobs:
   cleanup:

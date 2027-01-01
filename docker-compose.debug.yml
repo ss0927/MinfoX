@@ -1,7 +1,7 @@
 services:
-  minfo-debug:
-    image: ${MINFO_DEBUG_IMAGE:-minfo-debug}
-    container_name: ${MINFO_DEBUG_CONTAINER_NAME:-minfo-debug}
+  minfox-debug:
+    image: ${MINFO_DEBUG_IMAGE:-minfox-debug}
+    container_name: ${MINFO_DEBUG_CONTAINER_NAME:-minfox-debug}
     build:
       context: .
       target: debug
